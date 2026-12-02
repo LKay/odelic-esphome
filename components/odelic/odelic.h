@@ -11,7 +11,7 @@ class OdelicLight;
 class OdelicPreset;
 class FixtureCommandSink {
  public:
-  virtual void light_command(size_t slot, bool on, float brightness) = 0;
+  virtual void light_command(size_t slot, bool on, float brightness, int color) = 0;
   virtual void preset_command(size_t slot, size_t preset) = 0;
 };
 class OdelicHub : public PollingComponent, public ble_client::BLEClientNode {
@@ -33,7 +33,7 @@ class OdelicHub : public PollingComponent, public ble_client::BLEClientNode {
   uint32_t state_revision() const { return state_revision_; }
   bool ready() const { return phase_state_ == Phase::READY && actual_.known; }
   bool pending() const { return intent_.kind != protocol::Kind::NONE || write_pending_; }
-  void request_light(bool on, float brightness);
+  void request_light(bool on, float brightness, int color = -1);  // color: step 0..20, -1 = keep
   void request_preset(size_t index);
 
  protected:

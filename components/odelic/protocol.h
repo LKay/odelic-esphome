@@ -12,6 +12,9 @@ namespace esphome::odelic::protocol {
 // White steps are fixture-specific protocol indices, not calibrated Kelvin values.
 constexpr uint8_t PRESETS[] = {0, 4, 12, 20};
 constexpr uint8_t COLOR_STEP_MAX = 20;
+// Fixture colour range: step 0 = warmest, step 20 = coolest. Change to match your model.
+constexpr float KELVIN_WARM = 2700.0f;
+constexpr float KELVIN_COOL = 6500.0f;
 constexpr uint8_t BRIGHTNESS_STEPS = 20;  // Steps 1..20 represent 5..100%.
 constexpr uint8_t DIMMING_STEP_MAX = 19;  // Wire dimming is inverted: 0=100%, 19=5%.
 constexpr uint8_t POWER_OFF_LEVEL = 0x32;
@@ -31,6 +34,15 @@ struct Status {
 inline uint8_t quantize(float brightness) {
   return static_cast<uint8_t>(
       std::clamp(static_cast<int>(std::lround(brightness * BRIGHTNESS_STEPS)), 1, int(BRIGHTNESS_STEPS)));
+}
+inline uint8_t mireds_to_step(float mireds) {
+  const float kelvin = 1000000.0f / mireds;
+  const float position = (kelvin - KELVIN_WARM) / (KELVIN_COOL - KELVIN_WARM);
+  return static_cast<uint8_t>(
+      std::clamp(static_cast<int>(std::lround(position * COLOR_STEP_MAX)), 0, int(COLOR_STEP_MAX)));
+}
+inline float step_to_mireds(uint8_t step) {
+  return 1000000.0f / (KELVIN_WARM + (KELVIN_COOL - KELVIN_WARM) * step / COLOR_STEP_MAX);
 }
 inline bool parse_status(const uint8_t *payload, size_t size, const uint8_t address[4], Status &out) {
   // Decrypted status layout: [fixture virtual address:4][opcode:1][colour:1][dimming:1].
@@ -79,6 +91,7 @@ struct Intent {
   bool on{false};
   uint8_t brightness{BRIGHTNESS_STEPS};
   uint8_t color{0};
+  bool set_color{false};  // LIGHT only: false keeps the fixture's current colour.
 };
 enum class Action { DONE, REJECT, POWER_ON, POWER_OFF, SET };
 struct Plan {
@@ -103,7 +116,10 @@ inline Plan plan(const Status &state, const Intent &intent) {
     if (!state.levels)
       return {Action::REJECT};
     uint8_t dim = BRIGHTNESS_STEPS - intent.brightness;
-    return {state.dimming == dim ? Action::DONE : Action::SET, state.color, dim};
+    if (intent.set_color && intent.color > COLOR_STEP_MAX)
+      return {Action::REJECT};
+    const uint8_t color = intent.set_color ? intent.color : state.color;
+    return {state.dimming == dim && state.color == color ? Action::DONE : Action::SET, color, dim};
   }
   // A preset preserves queried brightness and requires the light already ON.
   if (!state.on || !state.levels || intent.color > COLOR_STEP_MAX)

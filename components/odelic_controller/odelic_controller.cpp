@@ -86,10 +86,15 @@ bool OdelicController::transport_idle() const {
   return true;
 }
 
-void OdelicController::light_command(size_t slot, bool on, float brightness) {
+void OdelicController::light_command(size_t slot, bool on, float brightness, int color) {
   if (this->paused_ || slot >= this->capacity_ || !this->records_[slot].uid)
     return;
-  this->slots_[slot].queued = {odelic::protocol::Kind::LIGHT, on, odelic::protocol::quantize(brightness), 0};
+  const auto &pending = this->slots_[slot].queued;
+  // A newer brightness-only command must not discard a colour that is still queued.
+  if (color < 0 && pending.kind == odelic::protocol::Kind::LIGHT && pending.set_color)
+    color = pending.color;
+  this->slots_[slot].queued = {odelic::protocol::Kind::LIGHT, on, odelic::protocol::quantize(brightness),
+                               static_cast<uint8_t>(color < 0 ? 0 : color), color >= 0};
   this->slots_[slot].queued_at = millis();
 }
 
@@ -139,7 +144,8 @@ void OdelicController::loop() {
       auto request = runtime.queued;
       runtime.queued = {};
       if (request.kind == odelic::protocol::Kind::LIGHT)
-        hub->request_light(request.on, request.brightness / float(odelic::protocol::BRIGHTNESS_STEPS));
+        hub->request_light(request.on, request.brightness / float(odelic::protocol::BRIGHTNESS_STEPS),
+                           request.set_color ? request.color : -1);
       else
         for (size_t preset = 0; preset < 4; ++preset)
           if (odelic::protocol::PRESETS[preset] == request.color)

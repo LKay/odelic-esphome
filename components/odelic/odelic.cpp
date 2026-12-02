@@ -309,14 +309,15 @@ void OdelicHub::publish_() {
   else
     ESP_LOGI(TAG, "[%s] Confirmed %s", this->parent()->address_str(), actual_.on ? "ON (levels unavailable)" : "OFF");
 }
-void OdelicHub::request_light(bool on, float brightness) {
+void OdelicHub::request_light(bool on, float brightness, int color) {
   if (setup_suspended_)
     return;
   if (!actual_.known || phase_state_ == Phase::DISCONNECTED) {
     ESP_LOGW(TAG, "Command refused: no confirmed fixture state");
     return;
   }
-  intent_ = {protocol::Kind::LIGHT, on, protocol::quantize(brightness), 0};
+  intent_ = {protocol::Kind::LIGHT, on, protocol::quantize(brightness), static_cast<uint8_t>(color < 0 ? 0 : color),
+             color >= 0};
   attempts_ = 0;
   fresh_ = false;
   poll_due_ = true;
@@ -401,15 +402,20 @@ void OdelicHub::loop() {
 }
 light::LightTraits OdelicLight::get_traits() {
   light::LightTraits traits;
-  traits.set_supported_color_modes({light::ColorMode::BRIGHTNESS});
+  traits.set_supported_color_modes({light::ColorMode::COLOR_TEMPERATURE});
+  traits.set_min_mireds(1000000.0f / protocol::KELVIN_COOL);
+  traits.set_max_mireds(1000000.0f / protocol::KELVIN_WARM);
   return traits;
 }
 void OdelicLight::update_state(light::LightState *state) {
   if (have_confirmed_) {
+    // Send a colour only when the user changed it, so other commands preserve it.
+    const uint8_t wanted = protocol::mireds_to_step(state->remote_values.get_color_temperature());
+    const int color = wanted == protocol::mireds_to_step(confirmed_.get_color_temperature()) ? -1 : wanted;
     if (sink_ != nullptr)
-      sink_->light_command(slot_, state->remote_values.is_on(), state->remote_values.get_brightness());
+      sink_->light_command(slot_, state->remote_values.is_on(), state->remote_values.get_brightness(), color);
     else
-      parent_->request_light(state->remote_values.is_on(), state->remote_values.get_brightness());
+      parent_->request_light(state->remote_values.is_on(), state->remote_values.get_brightness(), color);
   }
   // LightCall publishes after update_state for instant calls. Keep that publication
   // at the last confirmed state until our separate fixture query returns.
@@ -419,12 +425,16 @@ void OdelicLight::update_state(light::LightState *state) {
 void OdelicLight::publish(const protocol::Status &actual) {
   if (state_ == nullptr)
     return;
-  confirmed_.set_color_mode(light::ColorMode::BRIGHTNESS);
+  confirmed_.set_color_mode(light::ColorMode::COLOR_TEMPERATURE);
   confirmed_.set_state(actual.on);
   if (actual.levels)
     confirmed_.set_brightness((100 - actual.dimming * 5) / 100.0f);
   else if (!have_confirmed_)
     confirmed_.set_brightness(1.0f);
+  if (actual.levels)
+    confirmed_.set_color_temperature(protocol::step_to_mireds(actual.color));
+  else if (!have_confirmed_)
+    confirmed_.set_color_temperature(protocol::step_to_mireds(protocol::COLOR_STEP_MAX / 2));
   have_confirmed_ = true;
   state_->remote_values = confirmed_;
   state_->current_values = confirmed_;

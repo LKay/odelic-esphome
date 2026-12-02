@@ -17,7 +17,7 @@ class OdelicController : public Component, public odelic::FixtureCommandSink {
   void set_record(size_t slot, uint32_t uid, const std::string &name, uint64_t mac, const std::string &lighting_id,
                   uint8_t unit, bool root_device = false);
   void clear_records();
-  void light_command(size_t slot, bool on, float brightness) override;
+  void light_command(size_t slot, bool on, float brightness, int color) override;
   void preset_command(size_t slot, size_t preset) override;
   void setup() override;
   void loop() override;
