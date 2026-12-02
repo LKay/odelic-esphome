@@ -40,5 +40,27 @@ int main() {
   assert(!setting(address,sender,0,21,0,packet));
   assert(!setting(address,sender,0,0,20,packet));
   assert(setting(address,sender,0,0x32,0x32,packet));
-  puts("Passed: addressed commands, status filtering, brightness quantization, preset brightness preservation, OFF/unknown guards");
+  // Colour temperature: step 0 is warmest, step 20 coolest, linear in Kelvin between KELVIN_WARM and KELVIN_COOL.
+  assert(mireds_to_step(1000000.0f / KELVIN_WARM) == 0 && mireds_to_step(1000000.0f / KELVIN_COOL) == COLOR_STEP_MAX);
+  assert(mireds_to_step(1000000.0f / 4600.0f) == 10);
+  assert(mireds_to_step(1000000.0f / 2000.0f) == 0 && mireds_to_step(1000000.0f / 9000.0f) == COLOR_STEP_MAX);
+  for (uint8_t step = 0; step <= COLOR_STEP_MAX; step++)
+    assert(mireds_to_step(step_to_mireds(step)) == step);
+  // An explicit colour changes colour and keeps the requested brightness; without one the queried colour is kept.
+  Status colour_state;
+  uint8_t colour_raw[] = {1, 0, 0, 0, 0x71, 4, 4};
+  assert(parse_status(colour_raw, sizeof(colour_raw), address, colour_state));
+  Intent colour_change{Kind::LIGHT, true, 16, 15, true};
+  auto colour_plan = plan(colour_state, colour_change);
+  assert(colour_plan.action == Action::SET && colour_plan.color == 15 && colour_plan.dimming == 4);
+  colour_change.color = 4;
+  assert(plan(colour_state, colour_change).action == Action::DONE);
+  colour_change.set_color = false;
+  colour_change.color = 15;
+  assert(plan(colour_state, colour_change).action == Action::DONE);
+  colour_change.set_color = true;
+  colour_change.color = COLOR_STEP_MAX + 1;
+  assert(plan(colour_state, colour_change).action == Action::REJECT);
+  puts("Passed: addressed commands, status filtering, brightness quantization, preset brightness preservation, "
+       "OFF/unknown guards, colour temperature mapping and planning");
 }
