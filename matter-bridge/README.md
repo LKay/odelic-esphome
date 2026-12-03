@@ -47,7 +47,7 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
   pairing window for another hub.
 - **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
   server is not verified, so a fake access point could capture the credentials.
-- **Odelic lights**: lighting ID, one colour temperature range for all fixtures, and up to 10 fixtures (name and
+- **Odelic lights**: lighting ID (shown in clear to anyone who can open the page), one colour temperature range for all fixtures, and up to 10 fixtures (name and
   MAC).
 - **Add or remove fixtures** in either mode, then save; the device restarts and updates the Matter endpoints.
 - **Scan** (runs in setup mode; the button in normal mode restarts into it first): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.

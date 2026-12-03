@@ -315,8 +315,8 @@ inline std::string page(const AppConfig &c, const PageState &state) {
        "</div>";
 
   p += "<h2>Odelic lights</h2>";
-  p += input(c.lighting_id[0] ? "Lighting ID (saved; blank keeps it)" : "Lighting ID (8 digits)", "lighting_id", "",
-             "password", "inputmode=\"numeric\" maxlength=\"8\"");
+  // Shown on purpose, so it can be checked and copied; the page has no password.
+  p += input("Lighting ID (8 digits)", "lighting_id", c.lighting_id, "text", "inputmode=\"numeric\" maxlength=\"8\"");
   p += input("Warmest colour (K), all fixtures", "warm", std::to_string(c.kelvin_warm), "number");
   p += input("Coolest colour (K), all fixtures", "cool", std::to_string(c.kelvin_cool), "number");
   p += "<div id=\"fixtures\" data-max=\"" + std::to_string(MAX_FIXTURES) + "\">";
