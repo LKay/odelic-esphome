@@ -52,7 +52,7 @@ int main() {
   assert(!form::apply(in, saved).error.empty());
   in["ca"] = "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----";
   r = form::apply(in, saved);
-  assert(r.error.empty() && r.ca_action == form::CaAction::REPLACE);
+  assert(r.error.empty() && r.ca.find("BEGIN CERTIFICATE") != std::string::npos);
   in = {{"security", "1"}, {"ssid", ""}};
   r = form::apply(in, saved);
   assert(r.error.empty() && !r.config.wifi_ssid[0] && !r.config.wifi_pass[0]);
@@ -61,7 +61,7 @@ int main() {
   in = {{"security", "0"}, {"ssid", "open"}, {"mac0", "EC:C5:7F:01:02:03"}, {"mac1", "ec:c5:7f:01:02:03"}};
   assert(!form::apply(in, saved).error.empty());
   assert(text::json_string("a\"b\\\n") == "\"a\\\"b\\\\?\"");
-  const std::string normal = form::page(saved, {true, false, "", ""});
+  const std::string normal = form::page(saved, {true, "", "", ""});
   assert(normal.find("name=\"code\"") == std::string::npos && normal.find("Advanced") == std::string::npos);
   assert(text::same_site("192.168.1.100", "http://192.168.1.100") && text::same_site("odelic-AB12.local:80", ""));
   assert(!text::same_site("192.168.1.100", "http://evil.example") && !text::same_site("192.168.1.100", "null"));
@@ -72,8 +72,13 @@ int main() {
   form::copy(corp.wifi_user, sizeof(corp.wifi_user), "me");
   in = {{"security", "2"}, {"ssid", "corp"}, {"user", "me"}};
   assert(form::apply(in, corp).error.empty());
-  in["ca_remove"] = "1";
-  assert(!form::apply(in, corp).error.empty());
+  in["ca"] = "-----BEGIN CERTIFICATE-----\r\nAA\r\n-----END CERTIFICATE-----";
+  r = form::apply(in, corp);
+  assert(r.error.empty() && r.ca == "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----");
+  assert(form::page(corp, {true, r.ca, "", ""}).find(r.ca + "</textarea>") != std::string::npos);
+  in["ca"] = "";
+  r = form::apply(in, corp);
+  assert(r.error.empty() && r.ca.empty());
   // published Matter test values (VID 0xFFF1, PID 0x8000, discriminator 3840, passcode 20202021)
   assert(payload::manual_code(20202021, 3840) == "34970112332");
   assert(payload::qr_payload(0xFFF1, 0x8000, 3840, 20202021) == "MT:Y.K9042C00KA0648G00");
@@ -86,10 +91,9 @@ int main() {
   in["warm"] = "6000";
   assert(!form::apply(in, saved).error.empty());
   assert(form::code_text("34970112332", "MT:X").find("3497-011-2332") != std::string::npos);
-  assert(form::page(saved, {true, false, "", ""}).find("name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
-  assert(form::page(saved, {false, false, "", ""}).find("name=\"lighting_id\" value=\"00010007\"") !=
-         std::string::npos);
-  const std::string shown = form::page(saved, {true, false, "", ""});
+  assert(form::page(saved, {true, "", "", ""}).find("name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
+  assert(form::page(saved, {false, "", "", ""}).find("name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
+  const std::string shown = form::page(saved, {true, "", "", ""});
   assert(shown.find("id=\"pass\" name=\"pass\" value=\"password1\"") != std::string::npos);
   assert(shown.find("id=\"lighting_id\" name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
   assert(form::fixture_row("0", saved.fixtures[0]).find("readonly") != std::string::npos);

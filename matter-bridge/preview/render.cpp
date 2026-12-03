@@ -10,7 +10,7 @@ int main(int argc, char **argv) {
   const bool normal = argc > 1 && std::string(argv[1]) == "normal";
   AppConfig config{};
   std::string message = argc > 2 ? argv[2] : "";
-  bool has_ca = false;
+  std::string ca;
   int status = 0;
   // One saved form body per line, replayed in order so that "blank keeps saved" works as on the device.
   for (std::string body; std::getline(std::cin, body);) {
@@ -21,8 +21,7 @@ int main(int argc, char **argv) {
       message = result.error;
     } else {
       config = result.config;
-      if (result.ca_action != form::CaAction::KEEP)
-        has_ca = result.ca_action == form::CaAction::REPLACE;
+      ca = result.ca;
     }
   }
   // A sample code. The device draws the QR here and generates its own code on first boot.
@@ -30,6 +29,6 @@ int main(int argc, char **argv) {
   const std::string pairing =
       "<p><em>Preview: sample code. The device shows its own code and QR.</em></p>" +
       form::code_text(payload::manual_code(passcode, 1234), payload::qr_payload(0xFFF1, 0x8000, 1234, passcode));
-  fputs(form::page(config, {normal, has_ca, message, pairing}).c_str(), stdout);
+  fputs(form::page(config, {normal, ca, message, pairing}).c_str(), stdout);
   return status;
 }

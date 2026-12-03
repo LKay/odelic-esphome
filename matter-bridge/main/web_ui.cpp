@@ -64,7 +64,7 @@ static std::string pairing_html(const MatterStatus &status) {
 
 static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message) {
   const MatterStatus matter = matter_bridge_status();
-  form::PageState state{matter.running, !config_load_ca().empty(), message, pairing_html(matter)};
+  form::PageState state{matter.running, config_load_ca(), message, pairing_html(matter)};
   const std::string body = form::page(g_config, state);
   httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -122,11 +122,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
   if (!result.error.empty())
     return send_page(req, "400 Bad Request", result.error);
   // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
-  esp_err_t err = ESP_OK;
-  if (result.ca_action == form::CaAction::REPLACE)
-    err = config_save_ca(result.ca);
-  else if (result.ca_action == form::CaAction::REMOVE)
-    err = config_save_ca("");
+  esp_err_t err = config_save_ca(result.ca);
   if (err == ESP_OK)
     err = config_save(result.config);
   if (err != ESP_OK)

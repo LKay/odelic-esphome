@@ -45,7 +45,8 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
 ## Web page
 - **Matter pairing**: this device's pairing code and QR, always shown; in normal mode also a button that opens a
   pairing window for another hub.
-- **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
+- **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. The saved CA certificate is shown for
+  PEAP and TTLS; empty the box to remove it. Without a CA certificate the enterprise
   server is not verified, so a fake access point could capture the credentials.
 - **Odelic lights**: lighting ID, one colour temperature range for all fixtures, and up to 10 fixtures (name and
   MAC).
@@ -70,7 +71,7 @@ It runs the firmware's page and form checks. The scan results are made up, nothi
 pairing code is a sample and no QR is drawn. After editing `main/form.h`, restart the script.
 
 **The page asks for no password.** Anyone on your network (or on the hotspot) who can reach it can change settings,
-see the pairing code and allow pairing, and so add their own hub. The saved Wi-Fi password and lighting ID are sent
+see the pairing code and allow pairing, and so add their own hub. The saved Wi-Fi password, CA certificate and lighting ID are sent
 to the page: they are masked on screen with an eye button to reveal them, but anyone who can open it can read them. Posts from other
 websites are rejected; open the page by IP address or `odelic-XXXX`.
 

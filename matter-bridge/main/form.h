@@ -9,13 +9,10 @@
 namespace form {
 using Fields = std::map<std::string, std::string>;
 
-enum class CaAction { KEEP, REMOVE, REPLACE };
-
 struct Result {
   std::string error;  // empty = accepted
   AppConfig config;
-  CaAction ca_action{CaAction::KEEP};
-  std::string ca;
+  std::string ca;  // certificate to store; empty = none
 };
 
 inline void copy(char *out, size_t size, const std::string &in) {
@@ -30,11 +27,9 @@ inline std::string apply_wifi(Fields &in, const AppConfig &current, Result &r) {
   if (!text::parse_number(in["security"], 0, 3, security))
     return "Choose a Wi-Fi security type";
   const auto type = static_cast<WifiSecurity>(security);
-  // A saved password is only reused for the same network, security type, user and certificate: the certificate
-  // decides which server receives the password.
-  const bool same_server =
-      !is_enterprise(type) || (user == current.wifi_user && in["ca"].empty() && in["ca_remove"] != "1");
-  const bool same = ssid == current.wifi_ssid && type == current.wifi_security && same_server;
+  // A blank password reuses the saved one only for the same network, security type and user.
+  const bool same =
+      ssid == current.wifi_ssid && type == current.wifi_security && (!is_enterprise(type) || user == current.wifi_user);
   const std::string password = !pass.empty() ? pass : same ? std::string(current.wifi_pass) : std::string();
   if (ssid.empty()) {  // Wi-Fi switched off
     next.wifi_security = WifiSecurity::OPEN;
@@ -42,7 +37,6 @@ inline std::string apply_wifi(Fields &in, const AppConfig &current, Result &r) {
     copy(next.wifi_pass, sizeof(next.wifi_pass), "");
     copy(next.wifi_user, sizeof(next.wifi_user), "");
     copy(next.wifi_identity, sizeof(next.wifi_identity), "");
-    r.ca_action = CaAction::REMOVE;
     return "";
   }
   if (ssid.size() > 32)
@@ -58,14 +52,14 @@ inline std::string apply_wifi(Fields &in, const AppConfig &current, Result &r) {
   copy(next.wifi_pass, sizeof(next.wifi_pass), type == WifiSecurity::OPEN ? "" : password);
   copy(next.wifi_user, sizeof(next.wifi_user), is_enterprise(type) ? user : "");
   copy(next.wifi_identity, sizeof(next.wifi_identity), is_enterprise(type) ? identity : "");
-  const std::string ca = in["ca"];
-  if (!is_enterprise(type) || in["ca_remove"] == "1" || ssid != current.wifi_ssid)
-    r.ca_action = CaAction::REMOVE;
-  if (is_enterprise(type) && !ca.empty()) {
+  std::string ca;
+  for (char c : in["ca"])
+    if (c != '\r')  // browsers submit CRLF line ends
+      ca += c;
+  if (is_enterprise(type) && ca.find_first_not_of(" \n\t") != std::string::npos) {
     if (ca.size() > MAX_CA_CERT || ca.find("-----BEGIN CERTIFICATE-----") == std::string::npos ||
         ca.find("-----END CERTIFICATE-----") == std::string::npos)
       return "CA certificate must be PEM text (up to 3500 bytes)";
-    r.ca_action = CaAction::REPLACE;
     r.ca = ca;
   }
   return "";
@@ -171,6 +165,7 @@ static const char *const STYLE =
     "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
     "input[readonly]{background:#eee;color:#555}"
+    "textarea{font:12px monospace}"
     ".secret{display:flex;gap:.5rem;margin-bottom:.5rem}.secret input{flex:1;min-width:0}"
     ".secret button{width:3rem;flex:none;margin:0;display:flex;align-items:center;justify-content:center}"
     "svg.eye{width:1.4rem;height:1.4rem;margin:0;fill:none;stroke:currentColor;stroke-width:2}"
@@ -305,7 +300,7 @@ inline std::string code_text(const std::string &manual, const std::string &qr) {
 
 struct PageState {
   bool matter_running;  // false in setup mode, where Bluetooth scanning is available instead
-  bool has_ca;
+  std::string ca;       // saved CA certificate
   std::string message;
   std::string pairing;  // pairing code, QR and status
 };
@@ -330,12 +325,10 @@ inline std::string page(const AppConfig &c, const PageState &state) {
   p += "<label>Security<select name=\"security\">" + option(0, security, "Open") +
        option(1, security, "WPA2/WPA3 Personal") + option(2, security, "Enterprise (PEAP)") +
        option(3, security, "Enterprise (TTLS/MSCHAPv2)") + "</select></label>";
-  p +=
-      "<div id=\"ent\">" + input("Username", "user", c.wifi_user, "text", "maxlength=\"64\"") +
-      input("Anonymous identity (optional)", "identity", c.wifi_identity, "text", "maxlength=\"64\"") +
-      "<label>CA certificate, PEM (recommended; blank keeps saved)<textarea name=\"ca\" rows=\"4\"></textarea></label>";
-  if (state.has_ca)
-    p += "<label><input type=\"checkbox\" name=\"ca_remove\" value=\"1\"> Remove the saved certificate</label>";
+  p += "<div id=\"ent\">" + input("Username", "user", c.wifi_user, "text", "maxlength=\"64\"") +
+       input("Anonymous identity (optional)", "identity", c.wifi_identity, "text", "maxlength=\"64\"") +
+       "<label>CA certificate, PEM (recommended; empty = none)<textarea name=\"ca\" rows=\"8\" spellcheck=\"false\">" +
+       text::html_escape(state.ca) + "</textarea></label>";
   p += "</div><div id=\"pw\">" + secret("Password", "pass", c.wifi_pass, "maxlength=\"64\"") + "</div>";
 
   p += "<h2>Odelic lights</h2>";
