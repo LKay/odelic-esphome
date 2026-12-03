@@ -60,5 +60,15 @@ int main() {
   in = {{"security", "0"}, {"ssid", "open"}, {"mac0", "EC:C5:7F:01:02:03"}, {"mac1", "ec:c5:7f:01:02:03"}};
   assert(!form::apply(in, saved).error.empty());
   assert(text::json_string("a\"b\\\n") == "\"a\\\"b\\\\?\"");
+  assert(form::page(saved, {false, false, "", ""}).find("name=\"code\"") == std::string::npos);
+  assert(form::page(saved, {true, false, "", ""}).find("name=\"code\"") != std::string::npos);
+  AppConfig corp = saved;
+  corp.wifi_security = WifiSecurity::ENTERPRISE_PEAP;
+  form::copy(corp.wifi_ssid, sizeof(corp.wifi_ssid), "corp");
+  form::copy(corp.wifi_user, sizeof(corp.wifi_user), "me");
+  in = {{"security", "2"}, {"ssid", "corp"}, {"user", "me"}};
+  assert(form::apply(in, corp).error.empty());
+  in["ca_remove"] = "1";
+  assert(!form::apply(in, corp).error.empty());
   puts("all host tests passed");
 }

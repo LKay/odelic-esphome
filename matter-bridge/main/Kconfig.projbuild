@@ -12,7 +12,7 @@ menu "Odelic bridge"
         string "Fixed web page setup code (8-32 characters, empty = random per device)"
         default ""
         help
-            Required to save the web form and to show pairing codes. When empty, a random one is
+            Required in normal mode to save the web form and to show pairing codes. When empty, a random one is
             generated and printed on the serial console. Do not commit a real code.
 
     config ODELIC_RUNTIME_WIFI

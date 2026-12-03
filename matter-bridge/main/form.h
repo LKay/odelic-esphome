@@ -30,9 +30,11 @@ inline std::string apply_wifi(Fields &in, const AppConfig &current, Result &r) {
   if (!text::parse_number(in["security"], 0, 3, security))
     return "Choose a Wi-Fi security type";
   const auto type = static_cast<WifiSecurity>(security);
-  // A saved password is only reused for the same network, security type and user.
-  const bool same =
-      ssid == current.wifi_ssid && type == current.wifi_security && (!is_enterprise(type) || user == current.wifi_user);
+  // A saved password is only reused for the same network, security type, user and certificate: the certificate
+  // decides which server receives the password.
+  const bool same_server =
+      !is_enterprise(type) || (user == current.wifi_user && in["ca"].empty() && in["ca_remove"] != "1");
+  const bool same = ssid == current.wifi_ssid && type == current.wifi_security && same_server;
   const std::string password = !pass.empty() ? pass : same ? std::string(current.wifi_pass) : std::string();
   if (ssid.empty()) {  // Wi-Fi switched off
     next.wifi_security = WifiSecurity::OPEN;
@@ -228,13 +230,12 @@ list.onchange = e => {
 };
 const scan = $('#scan');
 if (scan) scan.onclick = async () => {
-  const code = $('#settings [name=code]').value, status = $('#scanstatus');
-  if (!code) { status.textContent = 'Enter the setup code (at the bottom) first.'; return; }
+  const status = $('#scanstatus');
   scan.disabled = true;
   try {
     let start = '1', data;
     do {
-      const r = await fetch('/scan', {method: 'POST', body: new URLSearchParams({code, start})});
+      const r = await fetch('/scan', {method: 'POST', body: new URLSearchParams({start})});
       if (!r.ok) throw new Error(await r.text());
       data = await r.json();
       start = '0';
@@ -302,7 +303,8 @@ inline std::string page(const AppConfig &c, const PageState &state) {
   p += "</div><button type=\"button\" id=\"add\">Add fixture</button>";
   if (!state.matter_running)
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
-  p += "<h2>Save</h2>" + code_input() + "<button>Save and restart</button></form>";
+  p += "<h2>Save</h2>" + (state.matter_running ? code_input() : std::string()) +
+       "<button>Save and restart</button></form>";
   if (state.matter_running)
     p += "<h2>Find lights</h2><form method=\"post\" action=\"/setup-mode\"><p>Bluetooth scanning needs setup mode; "
          "the bridge is offline meanwhile.</p>" +

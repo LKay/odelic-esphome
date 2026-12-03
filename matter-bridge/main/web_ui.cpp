@@ -27,6 +27,7 @@ static void schedule_restart() {
   ESP_ERROR_CHECK(esp_timer_start_once(timer, RESTART_DELAY_US));
 }
 
+static bool s_require_code = true;
 static constexpr size_t MAX_BODY = 16384;  // ten fixtures plus a URL-encoded CA certificate
 static constexpr int QR_QUIET_ZONE = 4;    // modules of white border required around a QR code
 
@@ -82,7 +83,7 @@ static esp_err_t get_handler(httpd_req_t *req) {
   return send_page(req, "200 OK", "");
 }
 
-// Reads a URL-encoded body and checks the setup code. On false a reply has already been sent.
+// Reads a URL-encoded body and, outside setup mode, checks the setup code. On false a reply has already been sent.
 static bool read_form(httpd_req_t *req, form::Fields &fields) {
   s_last_activity = esp_timer_get_time();
   if (req->content_len == 0 || req->content_len > MAX_BODY) {
@@ -98,7 +99,7 @@ static bool read_form(httpd_req_t *req, form::Fields &fields) {
     got += n;
   }
   fields = text::parse_form(body);
-  if (fields["code"] != g_config.setup_code) {
+  if (s_require_code && fields["code"] != g_config.setup_code) {
     vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
     send_text(req, "403 Forbidden", "Wrong setup code");
     return false;
@@ -170,7 +171,8 @@ static void route(httpd_handle_t server, const char *uri, httpd_method_t method,
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &entry));
 }
 
-void web_ui_start() {
+void web_ui_start(bool require_code) {
+  s_require_code = require_code;
   httpd_handle_t server = nullptr;
   httpd_config_t http = HTTPD_DEFAULT_CONFIG();
   http.stack_size = 8192;

@@ -33,10 +33,10 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 
 ## First setup
 1. After flashing, join the hotspot `odelic-setup-XXXX`. Its Wi-Fi password is `odeliclight`
-   (change it in menuconfig > Odelic bridge). The default is public: anyone in range can join.
-2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110), enter your Wi-Fi and the setup code
-   printed on the serial console. Fixtures and the 8-digit lighting ID (from the
-   ConnectedLighting app) can be added now or later. The device restarts after saving.
+   (change it in menuconfig > Odelic bridge).
+2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110) and enter your Wi-Fi. Fixtures
+   and the 8-digit lighting ID (from the ConnectedLighting app) can be added now or later. No setup code is needed
+   in setup mode. The device restarts after saving.
 3. It joins your network and prints the page address (hostname `odelic-XXXX`).
 4. If the network cannot be joined while setup is incomplete, the hotspot returns after 20 seconds. In normal
    mode it keeps retrying instead; use the button to get the hotspot.
@@ -66,6 +66,10 @@ python3 preview/serve.py --mode normal  # with the Matter pairing buttons
 It runs the firmware's page and form checks. The scan results are made up, nothing is written to disk, and the
 QR code is not generated. After editing `main/form.h`, restart the script.
 
+**Setup mode asks for no code.** Anyone who can reach the page then (on the hotspot, whose default password is
+public, or on your network while setup is incomplete) can change the settings. The setup code for normal mode is
+printed on the serial console.
+
 ## BOOT button (press after the device has started)
 | Hold | Result |
 |---|---|
@@ -78,7 +82,7 @@ ROM downloader, so start holding after the reset. With a complete configuration,
 normal mode after 10 minutes. After erasing everything, remove the old device from your hub; a random setup code
 is regenerated (the hotspot password stays the same).
 
-The page is plain HTTP, visible to anyone on your network (saving needs the setup code), and NVS is not encrypted.
+The page is plain HTTP, visible to anyone on your network (in normal mode, changes need the setup code), and NVS is not encrypted.
 
 ## Pairing
 Add OpenThread Border Router and your hub on the same network. Uses Matter test credentials

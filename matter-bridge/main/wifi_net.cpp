@@ -158,7 +158,7 @@ static void start_hotspot() {
 
 void wifi_setup_run(bool force_hotspot) {
   init_driver();
-  ESP_LOGW(TAG, "SETUP MODE. Web page setup code: %s", g_config.setup_code);
+  ESP_LOGW(TAG, "SETUP MODE: no code needed. Setup code for normal mode: %s", g_config.setup_code);
   bool joined = false;
   if (!force_hotspot && g_config.wifi_ssid[0]) {
     start_station();
@@ -171,7 +171,7 @@ void wifi_setup_run(bool force_hotspot) {
   }
   if (!joined)
     start_hotspot();
-  web_ui_start();
+  web_ui_start(false);
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(500));
     // With a complete configuration, an unused setup session falls back to normal operation.
@@ -187,7 +187,7 @@ void wifi_runtime_start() {
   }
   init_driver();
   start_station();
-  web_ui_start();
+  web_ui_start(true);
   // Matter, Thread, BLE and Wi-Fi together are tight on RAM: keep the headroom visible.
   static esp_timer_handle_t heap_timer;
   esp_timer_create_args_t args = {};
