@@ -134,11 +134,18 @@ inline std::string input(const std::string &label, const std::string &name, cons
   return "<label>" + label + "<input type=\"" + type + "\" name=\"" + name + "\" value=\"" + text::html_escape(value) +
          "\" " + extra + "></label>";
 }
+// A plain eye; the slash is shown (by CSS) while the value is visible.
+static const char *const EYE =
+    "<svg class=\"eye\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12q10-14 20 0-10 14-20 0z\"/>"
+    "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path class=\"slash\" d=\"M4 20 20 4\"/></svg>";
+
 // Masked, with a button that reveals it. new-password stops the browser from filling in some other saved login.
 inline std::string secret(const std::string &label, const std::string &name, const std::string &value,
                           const char *extra) {
-  return input(label, name, value, "password", (std::string("autocomplete=\"new-password\" ") + extra).c_str()) +
-         "<button type=\"button\" class=\"reveal\" data-for=\"" + name + "\">Show</button>";
+  return "<label for=\"" + name + "\">" + label + "</label><div class=\"secret\"><input type=\"password\" id=\"" +
+         name + "\" name=\"" + name + "\" value=\"" + text::html_escape(value) + "\" autocomplete=\"new-password\" " +
+         extra + "><button type=\"button\" class=\"reveal\" data-for=\"" + name + "\" aria-label=\"Show\">" + EYE +
+         "</button></div>";
 }
 inline std::string option(int value, int selected, const char *label) {
   return "<option value=\"" + std::to_string(value) + "\"" + (value == selected ? " selected" : "") + ">" + label +
@@ -163,6 +170,10 @@ static const char *const STYLE =
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
     "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
+    ".secret{display:flex;gap:.5rem;margin-bottom:.5rem}.secret input{flex:1;min-width:0}"
+    ".secret button{width:3rem;flex:none;margin:0;display:flex;align-items:center;justify-content:center}"
+    "svg.eye{width:1.4rem;height:1.4rem;margin:0;fill:none;stroke:currentColor;stroke-width:2}"
+    "svg.eye .slash{display:none}.shown svg.eye .slash{display:inline}"
     ".code{font-size:1.5rem;text-align:center;letter-spacing:.1em}";
 
 static const char *const SCRIPT = R"JS(
@@ -175,7 +186,8 @@ function wifiFields() {
 for (const b of document.querySelectorAll('.reveal')) b.onclick = () => {
   const field = $('[name=' + b.dataset.for + ']'), show = field.type == 'password';
   field.type = show ? 'text' : 'password';
-  b.textContent = show ? 'Hide' : 'Show';
+  b.classList.toggle('shown', show);
+  b.setAttribute('aria-label', show ? 'Hide' : 'Show');
 };
 $('[name=security]').onchange = wifiFields;
 wifiFields();
