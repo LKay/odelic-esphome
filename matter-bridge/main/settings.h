@@ -29,7 +29,7 @@ struct AppConfig {
   char wifi_pass[65];
   char wifi_user[65];      // enterprise only
   char wifi_identity[65];  // enterprise outer identity; empty = username
-  char setup_code[33];     // web page setup code
+  char setup_code[33];     // asked by the web page before Matter pairing
   FixtureConfig fixtures[MAX_FIXTURES];
 };
 

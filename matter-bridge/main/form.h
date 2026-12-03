@@ -257,7 +257,7 @@ if (rescan) rescan.onclick = async () => {
   const status = $('#rescanstatus'), pause = ms => new Promise(done => setTimeout(done, ms));
   rescan.disabled = true;
   try {
-    const r = await fetch('/setup-mode', {method: 'POST', body: new URLSearchParams({code: $('#rescancode').value})});
+    const r = await fetch('/setup-mode', {method: 'POST', body: new URLSearchParams({restart: '1'})});
     if (!r.ok) throw new Error(await r.text());
     status.textContent = 'Restarting in setup mode, this takes up to a minute...';
     for (let i = 0; i < 30; i++) {
@@ -331,13 +331,11 @@ inline std::string page(const AppConfig &c, const PageState &state) {
   p += "</div><button type=\"button\" id=\"add\">Add fixture</button>";
   if (state.matter_running)
     p += "<fieldset><legend>Find new lights</legend><p>Scanning restarts the bridge in setup mode. Save other changes "
-         "first.</p><label>Setup code (serial console)<input type=\"password\" id=\"rescancode\" autocomplete=\"off\">"
-         "</label><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>"
+         "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>"
          "</fieldset>";
   else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
-  p += "<h2>Save</h2>" + (state.matter_running ? code_input() : std::string()) +
-       "<button>Save and restart</button></form>";
+  p += "<h2>Save</h2><button>Save and restart</button></form>";
   p += "<template id=\"row\">" + fixture_row("__N__", FixtureConfig{}) + "</template><script>";
   p += SCRIPT;
   p += "</script></body></html>";

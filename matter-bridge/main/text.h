@@ -108,4 +108,13 @@ inline std::string json_string(const std::string &in) {
   }
   return out + "\"";
 }
+// Rejects form posts made by other websites. Browsers send Origin with a post; it must be this page. The Host must
+// be an IPv4 address or the device's own name, so a foreign domain pointed at this address (DNS rebinding) fails too.
+inline bool same_site(const std::string &host, const std::string &origin) {
+  const std::string name = host.substr(0, host.find(':'));
+  const bool ipv4 = !name.empty() && name.find_first_not_of("0123456789.") == std::string::npos;
+  const bool own =
+      name.rfind("odelic-", 0) == 0 && (name.find('.') == std::string::npos || name.find(".local") == name.find('.'));
+  return (ipv4 || own) && (origin.empty() || origin == "http://" + host);
+}
 }  // namespace text

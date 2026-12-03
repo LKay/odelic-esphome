@@ -61,7 +61,12 @@ int main() {
   assert(!form::apply(in, saved).error.empty());
   assert(text::json_string("a\"b\\\n") == "\"a\\\"b\\\\?\"");
   assert(form::page(saved, {false, false, "", ""}).find("name=\"code\"") == std::string::npos);
-  assert(form::page(saved, {true, false, "", ""}).find("name=\"code\"") != std::string::npos);
+  const std::string normal = form::page(saved, {true, false, "", ""});
+  assert(normal.find("name=\"code\"") != std::string::npos);  // pairing form only
+  assert(normal.find("name=\"code\"") == normal.rfind("name=\"code\""));
+  assert(text::same_site("192.168.1.100", "http://192.168.1.100") && text::same_site("odelic-AB12.local:80", ""));
+  assert(!text::same_site("192.168.1.100", "http://evil.example") && !text::same_site("192.168.1.100", "null"));
+  assert(!text::same_site("evil.example", "http://evil.example") && !text::same_site("odelic-x.evil.com", ""));
   AppConfig corp = saved;
   corp.wifi_security = WifiSecurity::ENTERPRISE_PEAP;
   form::copy(corp.wifi_ssid, sizeof(corp.wifi_ssid), "corp");

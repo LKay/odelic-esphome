@@ -27,7 +27,6 @@ static void schedule_restart() {
   ESP_ERROR_CHECK(esp_timer_start_once(timer, RESTART_DELAY_US));
 }
 
-static bool s_require_code = true;
 static constexpr size_t MAX_BODY = 16384;  // ten fixtures plus a URL-encoded CA certificate
 static constexpr int QR_QUIET_ZONE = 4;    // modules of white border required around a QR code
 
@@ -83,8 +82,20 @@ static esp_err_t get_handler(httpd_req_t *req) {
   return send_page(req, "200 OK", "");
 }
 
-// Reads a URL-encoded body and, outside setup mode, checks the setup code. On false a reply has already been sent.
+static std::string header(httpd_req_t *req, const char *name) {
+  char value[96];
+  const esp_err_t err = httpd_req_get_hdr_value_str(req, name, value, sizeof(value));
+  if (err == ESP_ERR_NOT_FOUND)
+    return "";
+  return err == ESP_OK ? value : "?";  // too long to be ours: never matches
+}
+
+// Reads a URL-encoded body posted by this page. On false a reply has already been sent.
 static bool read_form(httpd_req_t *req, form::Fields &fields) {
+  if (!text::same_site(header(req, "Host"), header(req, "Origin"))) {
+    send_text(req, "403 Forbidden", "Open the page by the device's own address");
+    return false;
+  }
   s_last_activity = esp_timer_get_time();
   if (req->content_len == 0 || req->content_len > MAX_BODY) {
     send_text(req, "400 Bad Request", "Invalid form size");
@@ -99,11 +110,6 @@ static bool read_form(httpd_req_t *req, form::Fields &fields) {
     got += n;
   }
   fields = text::parse_form(body);
-  if (s_require_code && fields["code"] != g_config.setup_code) {
-    vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
-    send_text(req, "403 Forbidden", "Wrong setup code");
-    return false;
-  }
   return true;
 }
 
@@ -133,6 +139,11 @@ static esp_err_t pair_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
+  // Only pairing needs the setup code: it would let someone add their own hub.
+  if (fields["code"] != g_config.setup_code) {
+    vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
+    return send_text(req, "403 Forbidden", "Wrong setup code");
+  }
   std::string message;
   if (fields["action"] == "open" && !matter_bridge_open_pairing_window())
     message = "Could not open the pairing window";
@@ -171,8 +182,7 @@ static void route(httpd_handle_t server, const char *uri, httpd_method_t method,
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &entry));
 }
 
-void web_ui_start(bool require_code) {
-  s_require_code = require_code;
+void web_ui_start() {
   httpd_handle_t server = nullptr;
   httpd_config_t http = HTTPD_DEFAULT_CONFIG();
   http.stack_size = 8192;
