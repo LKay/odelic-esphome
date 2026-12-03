@@ -34,7 +34,7 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 ## First setup
 1. After flashing, join the hotspot `odelic-setup-XXXX`. Its password is the setup code printed on the serial
    console (or set a fixed one in menuconfig > Odelic bridge).
-2. Open http://192.168.4.1/, enter the code and your Wi-Fi. Fixtures and the 8-digit lighting ID (from the
+2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110), enter the code and your Wi-Fi. Fixtures and the 8-digit lighting ID (from the
    ConnectedLighting app) can be added now or later. The device restarts after saving.
 3. It joins your network and prints the page address (hostname `odelic-XXXX`).
 4. If the network cannot be joined while setup is incomplete, the hotspot returns after 20 seconds. In normal

@@ -1,6 +1,7 @@
 #include "wifi_net.h"
 #include <cstdio>
 #include <cstring>
+#include <dhcpserver/dhcpserver.h>
 #include <esp_event.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -22,6 +23,13 @@ static constexpr uint32_t JOIN_TIMEOUT_MS = 20000;
 static constexpr uint64_t RETRY_DELAY_US = 10000000;
 static constexpr uint64_t HEAP_LOG_PERIOD_US = 60000000;
 static constexpr EventBits_t GOT_IP = 1;
+// Hotspot addressing (/24). The device serves the page and DHCP at HOTSPOT_IP; HOTSPOT_GATEWAY is only
+// the router address handed to clients. The lease range must exclude both.
+#define HOTSPOT_IP "192.168.1.100"
+#define HOTSPOT_GATEWAY "192.168.1.1"
+#define HOTSPOT_NETMASK "255.255.255.0"
+#define HOTSPOT_LEASE_FIRST "192.168.1.101"
+#define HOTSPOT_LEASE_LAST "192.168.1.110"
 
 static EventGroupHandle_t s_events;
 static esp_timer_handle_t s_retry_timer;
@@ -81,8 +89,29 @@ static void start_station() {
   ESP_ERROR_CHECK(esp_wifi_connect());
 }
 
+static void set_hotspot_addresses(esp_netif_t *netif) {
+  const esp_err_t stopped = esp_netif_dhcps_stop(netif);
+  if (stopped != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED)
+    ESP_ERROR_CHECK(stopped);
+  esp_netif_ip_info_t info = {};
+  ESP_ERROR_CHECK(esp_netif_str_to_ip4(HOTSPOT_IP, &info.ip));
+  ESP_ERROR_CHECK(esp_netif_str_to_ip4(HOTSPOT_GATEWAY, &info.gw));
+  ESP_ERROR_CHECK(esp_netif_str_to_ip4(HOTSPOT_NETMASK, &info.netmask));
+  ESP_ERROR_CHECK(esp_netif_set_ip_info(netif, &info));
+  dhcps_lease_t lease = {};
+  lease.enable = true;
+  esp_ip4_addr_t first = {}, last = {};
+  ESP_ERROR_CHECK(esp_netif_str_to_ip4(HOTSPOT_LEASE_FIRST, &first));
+  ESP_ERROR_CHECK(esp_netif_str_to_ip4(HOTSPOT_LEASE_LAST, &last));
+  lease.start_ip.addr = first.addr;
+  lease.end_ip.addr = last.addr;
+  ESP_ERROR_CHECK(
+      esp_netif_dhcps_option(netif, ESP_NETIF_OP_SET, ESP_NETIF_REQUESTED_IP_ADDRESS, &lease, sizeof(lease)));
+  ESP_ERROR_CHECK(esp_netif_dhcps_start(netif));
+}
+
 static void start_hotspot() {
-  esp_netif_create_default_wifi_ap();
+  set_hotspot_addresses(esp_netif_create_default_wifi_ap());
   wifi_config_t cfg = {};
   device_name(reinterpret_cast<char *>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "odelic-setup");
   cfg.ap.ssid_len = strlen(reinterpret_cast<char *>(cfg.ap.ssid));
@@ -93,7 +122,7 @@ static void start_hotspot() {
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
   ESP_ERROR_CHECK(esp_wifi_start());
-  ESP_LOGW(TAG, "join Wi-Fi \"%s\" and open http://192.168.4.1/", cfg.ap.ssid);
+  ESP_LOGW(TAG, "join Wi-Fi \"%s\" and open http://" HOTSPOT_IP "/", cfg.ap.ssid);
 }
 
 void wifi_setup_run(bool force_hotspot) {
