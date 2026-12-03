@@ -35,8 +35,7 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 1. After flashing, join the hotspot `odelic-setup-XXXX`. Its Wi-Fi password is `odeliclight`
    (change it in menuconfig > Odelic bridge).
 2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110) and enter your Wi-Fi. Fixtures
-   and the 8-digit lighting ID (from the ConnectedLighting app) can be added now or later. No setup code is needed.
-   The device restarts after saving.
+   and the 8-digit lighting ID (from the ConnectedLighting app) can be added now or later. The device restarts after saving.
 3. It joins your network and prints the page address (hostname `odelic-XXXX`).
 4. If the network cannot be joined while setup is incomplete, the hotspot returns after 20 seconds. In normal
    mode it keeps retrying instead; use the button to get the hotspot.
@@ -69,9 +68,13 @@ python3 preview/serve.py --mode normal  # with the pairing window button
 It runs the firmware's page and form checks. The scan results are made up, nothing is written to disk, and the
 pairing code is a sample and no QR is drawn. After editing `main/form.h`, restart the script.
 
-**Only opening a pairing window asks for the setup code** (printed on the serial console). The pairing code and QR
-are always shown, so anyone who can reach the page sees them, and can change Wi-Fi and fixtures. Posts from other
-websites are rejected; open the page by IP address or `odelic-XXXX`.
+**The page asks for no password.** Anyone on your network (or on the hotspot) who can reach it can change settings,
+see the pairing code and allow pairing, and so add their own hub. Posts from other websites are rejected; open the
+page by IP address or `odelic-XXXX`.
+
+**Allow pairing for 15 minutes** opens Matter's commissioning window. A device accepts a new hub only while it is
+open: automatically on first boot, afterwards only on request. Use it to add another hub or when the first attempt
+timed out. Fixture control pauses while it is open.
 
 ## BOOT button (press after the device has started)
 | Hold | Result |
@@ -82,10 +85,9 @@ websites are rejected; open the page by IP address or `odelic-XXXX`.
 
 Other durations do nothing. The serial console says when to release. Holding BOOT while pressing RESET enters the
 ROM downloader, so start holding after the reset. With a complete configuration, an unused setup session returns to
-normal mode after 10 minutes. After erasing everything, remove the old device from your hub; a random setup code
-is regenerated (the hotspot password stays the same).
+normal mode after 10 minutes. After erasing everything, remove the old device from your hub.
 
-The page is plain HTTP, visible to anyone on your network (changes need no code), and NVS is not encrypted.
+The page is plain HTTP and NVS is not encrypted.
 
 ## Pairing
 Add OpenThread Border Router and your hub on the same network. The bridge creates its own random pairing code on
@@ -109,7 +111,7 @@ Close the ConnectedLighting app and stop the ESPHome bridge: a fixture may accep
 - Enterprise Wi-Fi, the scan and the pairing page.
 - Pairing with the generated code: scan the QR from the page, then check it against the one on the serial console.
 - Reconnection while Thread is active (connection setup relies on BLE scanning, the weak coexistence case).
-- If a fixture never connects, try the "Random" address type.
+- If a typed (not scanned) fixture never connects, scan for it: a typed address is assumed to be public.
 
 ## Tests
     g++ -std=gnu++17 test/host_test.cpp -o /tmp/t && /tmp/t

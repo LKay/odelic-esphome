@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview the setup page without a board. The scan returns made-up lights; any setup code works."""
+"""Preview the setup page without a board. The scan returns made-up lights;"""
 import argparse
 import json
 import os

@@ -395,7 +395,7 @@ static void apply(size_t slot) {
     return finish(slot);
   }
   std::array<uint8_t, 18> packet;
-  if (!protocol::setting(f.address, f.own, g_config.fixtures[slot].unit, plan.color, plan.dimming, packet))
+  if (!protocol::setting(f.address, f.own, FIXTURE_UNIT, plan.color, plan.dimming, packet))
     return finish(slot);
   if (write_attr(slot, f.command_handle, packet.data(), packet.size())) {
     f.attempts++;

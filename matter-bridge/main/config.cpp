@@ -1,7 +1,5 @@
 #include "config.h"
 #include <cstring>
-#include <bootloader_random.h>
-#include <esp_random.h>
 #include <nvs.h>
 
 AppConfig g_config;
@@ -17,20 +15,6 @@ void config_load() {
     g_config.version = CONFIG_VERSION;
   }
   nvs_close(h);
-  const size_t fixed = strlen(CONFIG_ODELIC_SETUP_PASSWORD);
-  if (fixed >= 8 && fixed < sizeof(g_config.setup_code)) {
-    strcpy(g_config.setup_code, CONFIG_ODELIC_SETUP_PASSWORD);
-  } else if (!g_config.setup_code[0]) {
-    static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
-    // Called before the radios start, so mix in the bootloader RNG source explicitly.
-    uint8_t random[10];
-    bootloader_random_enable();
-    esp_fill_random(random, sizeof(random));
-    bootloader_random_disable();
-    for (size_t i = 0; i < 10; i++)
-      g_config.setup_code[i] = alphabet[random[i] % (sizeof(alphabet) - 1)];
-    ESP_ERROR_CHECK(config_save());
-  }
 }
 
 esp_err_t config_save() { return config_save(g_config); }

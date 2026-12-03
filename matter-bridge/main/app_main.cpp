@@ -53,7 +53,7 @@ static void button_task(void *) {
           ESP_LOGW(TAG, "release now: forget Wi-Fi and open setup hotspot");
       }
       if (held >= button::ERASE_MS) {
-        // Removes Wi-Fi, fixtures, lighting ID, setup and pairing codes, Thread credentials and Matter pairings.
+        // Removes Wi-Fi, fixtures, lighting ID, pairing code, Thread credentials and Matter pairings.
         ESP_LOGW(TAG, "erasing all settings");
         ESP_ERROR_CHECK(nvs_flash_erase());
         esp_restart();

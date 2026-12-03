@@ -61,10 +61,8 @@ int main() {
   in = {{"security", "0"}, {"ssid", "open"}, {"mac0", "EC:C5:7F:01:02:03"}, {"mac1", "ec:c5:7f:01:02:03"}};
   assert(!form::apply(in, saved).error.empty());
   assert(text::json_string("a\"b\\\n") == "\"a\\\"b\\\\?\"");
-  assert(form::page(saved, {false, false, "", ""}).find("name=\"code\"") == std::string::npos);
   const std::string normal = form::page(saved, {true, false, "", ""});
-  assert(normal.find("name=\"code\"") != std::string::npos);  // pairing form only
-  assert(normal.find("name=\"code\"") == normal.rfind("name=\"code\""));
+  assert(normal.find("name=\"code\"") == std::string::npos && normal.find("Advanced") == std::string::npos);
   assert(text::same_site("192.168.1.100", "http://192.168.1.100") && text::same_site("odelic-AB12.local:80", ""));
   assert(!text::same_site("192.168.1.100", "http://evil.example") && !text::same_site("192.168.1.100", "null"));
   assert(!text::same_site("evil.example", "http://evil.example") && !text::same_site("odelic-x.evil.com", ""));

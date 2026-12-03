@@ -140,11 +140,6 @@ static esp_err_t pair_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
-  // Opening a window needs the setup code: it would let someone add their own hub.
-  if (fields["code"] != g_config.setup_code) {
-    vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
-    return send_text(req, "403 Forbidden", "Wrong setup code");
-  }
   const bool opened = matter_bridge_open_pairing_window();
   return send_page(req, "200 OK", opened ? "Pairing window open." : "Could not open the pairing window");
 }

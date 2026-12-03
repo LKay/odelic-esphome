@@ -158,7 +158,7 @@ static void start_hotspot() {
 
 void wifi_setup_run(bool force_hotspot) {
   init_driver();
-  ESP_LOGW(TAG, "SETUP MODE. Setup code, needed only to open a pairing window: %s", g_config.setup_code);
+  ESP_LOGW(TAG, "SETUP MODE");
   bool joined = false;
   if (!force_hotspot && g_config.wifi_ssid[0]) {
     start_station();

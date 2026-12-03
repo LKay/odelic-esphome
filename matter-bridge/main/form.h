@@ -85,9 +85,6 @@ inline std::string apply_fixtures(Fields &in, const AppConfig &current, AppConfi
     const std::string where = "Fixture " + std::to_string(count + 1) + ": ";
     if (!text::parse_mac(mac, f.addr))
       return where + "invalid MAC address";
-    long unit = 0;
-    if (!in["unit" + n].empty() && !text::parse_number(in["unit" + n], 0, 255, unit))
-      return where + "unit must be 0-255";
     const std::string name = in["name" + n].empty() ? "Odelic " + std::to_string(count + 1) : in["name" + n];
     if (name.size() > 24)
       return where + "name is too long (24 bytes)";
@@ -97,7 +94,6 @@ inline std::string apply_fixtures(Fields &in, const AppConfig &current, AppConfi
     copy(f.name, sizeof(f.name), name);
     f.used = true;
     f.addr_random = in["type" + n] == "1";
-    f.unit = unit;
     // Keep the Matter endpoint when the same fixture stays configured, even if it moves rows.
     for (const auto &old : current.fixtures)
       if (old.used && !memcmp(old.addr, f.addr, 6))
@@ -142,10 +138,6 @@ inline std::string option(int value, int selected, const char *label) {
   return "<option value=\"" + std::to_string(value) + "\"" + (value == selected ? " selected" : "") + ">" + label +
          "</option>";
 }
-inline std::string code_input() {
-  return input("Setup code (serial console)", "code", "", "password", "required autocomplete=\"off\"");
-}
-
 inline std::string fixture_row(const std::string &n, const FixtureConfig &f) {
   std::string p = "<fieldset class=\"fixture\"><legend>Fixture</legend>";
   p += input("Name", "name" + n, f.used ? f.name : "", "text", "maxlength=\"24\"");
@@ -154,10 +146,9 @@ inline std::string fixture_row(const std::string &n, const FixtureConfig &f) {
        "class=\"pick\"></select></label>";
   p += input("Bluetooth MAC", "mac" + n, f.used ? text::format_mac(f.addr) : "", "text",
              "placeholder=\"EC:C5:7F:00:00:00\" maxlength=\"17\"");
-  p += "<details><summary>Advanced</summary><label>Address type<select name=\"type" + n + "\">" +
-       option(0, f.addr_random, "Public") + option(1, f.addr_random, "Random") + "</select></label>";
-  p += input("Unit", "unit" + n, std::to_string(f.used ? f.unit : 0), "number", "min=\"0\" max=\"255\"");
-  p += "</details><button type=\"button\" class=\"remove\">Remove</button></fieldset>";
+  // Not user settings: the address type follows the selected scan result and is public for a typed address.
+  p += "<input type=\"hidden\" name=\"type" + n + "\" value=\"" + (f.addr_random ? "1" : "0") + "\">";
+  p += "<button type=\"button\" class=\"remove\">Remove</button></fieldset>";
   return p;
 }
 
@@ -213,6 +204,10 @@ list.onclick = e => {
 };
 list.onchange = e => {
   const row = e.target.closest('fieldset');
+  if (e.target.name && e.target.name.startsWith('mac')) {
+    const d = devices.find(d => d.mac == e.target.value.trim().toUpperCase());
+    row.querySelector('input[name^=type]').value = d ? d.type : 0;
+  }
   if (e.target.classList.contains('pick')) {
     const d = devices.find(d => d.mac == e.target.value);
     if (!d) { macOf(row).value = ''; macOf(row).focus(); }
@@ -220,7 +215,7 @@ list.onchange = e => {
       macOf(row).value = d.mac;
       const name = row.querySelector('input[name^=name]');
       if (!name.value) name.value = d.name.slice(0, 24);
-      row.querySelector('select[name^=type]').value = d.type;
+      row.querySelector('input[name^=type]').value = d.type;
     }
   }
   refreshPickers();
@@ -300,8 +295,9 @@ inline std::string page(const AppConfig &c, const PageState &state) {
 
   p += "<h2>Matter pairing</h2>" + state.pairing;
   if (state.matter_running)
-    p += "<form method=\"post\" action=\"/pair\">" + code_input() +
-         "<button>Open pairing window (add a hub)</button></form>";
+    p += "<form method=\"post\" action=\"/pair\"><button name=\"action\" value=\"open\">Allow pairing for 15 minutes"
+         "</button><p>Needed to add another hub, or if the first pairing timed out. Lights pause while it is open."
+         "</p></form>";
 
   p += "<form id=\"settings\" method=\"post\" action=\"/save\" autocomplete=\"off\"><h2>Wi-Fi</h2>";
   p += input("Network name (blank = off)", "ssid", c.wifi_ssid, "text", "maxlength=\"32\"");
