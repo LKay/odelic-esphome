@@ -1,27 +1,27 @@
 // Host build of the real page and form validation, driven by serve.py.
-// Usage: render setup|normal [message]; the saved form body (if any) is read from stdin.
+// Usage: render setup|normal [message]; saved form bodies (if any) are read from stdin, one per line.
 #include <cstdio>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include "form.h"
 
 int main(int argc, char **argv) {
   const bool normal = argc > 1 && std::string(argv[1]) == "normal";
-  const std::string body((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
   AppConfig config{};
   std::string message = argc > 2 ? argv[2] : "";
   bool has_ca = false;
   int status = 0;
-  if (!body.empty()) {
+  // One saved form body per line, replayed in order so that "blank keeps saved" works as on the device.
+  for (std::string body; std::getline(std::cin, body);) {
     form::Fields fields = text::parse_form(body);
     const form::Result result = form::apply(fields, config);
-    if (result.error.empty()) {
-      config = result.config;
-      has_ca = result.ca_action == form::CaAction::REPLACE;
-    } else {
+    status = result.error.empty() ? 0 : 1;
+    if (status) {
       message = result.error;
-      status = 1;
+    } else {
+      config = result.config;
+      if (result.ca_action != form::CaAction::KEEP)
+        has_ca = result.ca_action == form::CaAction::REPLACE;
     }
   }
   const char *pairing = "<p><em>Preview: the QR code and pairing code are only generated on the device.</em></p>";

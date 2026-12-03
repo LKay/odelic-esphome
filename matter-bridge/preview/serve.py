@@ -42,7 +42,7 @@ def handler(binary, start_mode):
             self.wfile.write(data)
 
         def do_GET(self):
-            if self.path != "/":
+            if self.path.split("?")[0] != "/":
                 return self.reply(b"Not found", "text/plain", 404)
             self.reply(render(binary, state["mode"], state["saved"])[1])
 
@@ -51,11 +51,12 @@ def handler(binary, start_mode):
             if self.path == "/scan":
                 return self.reply(json.dumps({"scanning": False, "devices": DEVICES}).encode(), "application/json")
             if self.path == "/save":
-                code, page = render(binary, state["mode"], body)
+                history = state["saved"] + body + b"\n"
+                code, page = render(binary, state["mode"], history)
                 if code:
                     return self.reply(page, status=400)
-                state["saved"] = body  # kept in memory only
-                return self.reply(render(binary, state["mode"], body, "Saved (preview).")[1])
+                state["saved"] = history  # kept in memory only
+                return self.reply(render(binary, state["mode"], history, "Saved (preview).")[1])
             if self.path == "/pair":
                 return self.reply(render(binary, "normal", state["saved"])[1])
             if self.path == "/setup-mode":

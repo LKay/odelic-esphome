@@ -152,8 +152,9 @@ inline std::string fixture_row(const std::string &n, const FixtureConfig &f) {
   std::string p = "<fieldset class=\"fixture\"><legend>Fixture</legend>";
   p += input("Name", "name" + n, f.used ? f.name : "", "text", "maxlength=\"24\"");
   // Filled by the page script from the scan results; it has no name, so only the MAC field is submitted.
-  p += "<label class=\"picker\" hidden>Discovered lights<select class=\"pick\"></select></label>";
-  p += input("Bluetooth MAC (pick above or type it)", "mac" + n, f.used ? text::format_mac(f.addr) : "", "text",
+  p += "<label class=\"picker\" hidden>Discovered lights (or type the MAC below)<select "
+       "class=\"pick\"></select></label>";
+  p += input("Bluetooth MAC", "mac" + n, f.used ? text::format_mac(f.addr) : "", "text",
              "placeholder=\"EC:C5:7F:00:00:00\" maxlength=\"17\"");
   p += "<details><summary>Advanced</summary><label>Address type<select name=\"type" + n + "\">" +
        option(0, f.addr_random, "Public") + option(1, f.addr_random, "Random") + "</select></label>";
@@ -250,6 +251,33 @@ if (scan) scan.onclick = async () => {
   } catch (e) { status.textContent = 'Scan failed: ' + e.message; }
   scan.disabled = false;
 };
+// Normal mode cannot scan: restart into setup mode, wait for that page, and start scanning there.
+const rescan = $('#rescan');
+if (rescan) rescan.onclick = async () => {
+  const status = $('#rescanstatus'), pause = ms => new Promise(done => setTimeout(done, ms));
+  rescan.disabled = true;
+  try {
+    const r = await fetch('/setup-mode', {method: 'POST', body: new URLSearchParams({code: $('#rescancode').value})});
+    if (!r.ok) throw new Error(await r.text());
+    status.textContent = 'Restarting in setup mode, this takes up to a minute...';
+    for (let i = 0; i < 30; i++) {
+      await pause(3000);
+      try {
+        const page = await (await fetch('/', {cache: 'no-store', signal: AbortSignal.timeout(3000)})).text();
+        if (new DOMParser().parseFromString(page, 'text/html').querySelector('#scan')) {
+          location.href = '/?scan=1';
+          return;
+        }
+      } catch (e) {}  // still restarting
+    }
+    status.textContent = 'No answer. Reload this page, or join the odelic-setup hotspot if your Wi-Fi was not reached.';
+  } catch (e) { status.textContent = 'Could not restart: ' + e.message; }
+  rescan.disabled = false;
+};
+if (scan && location.search == '?scan=1') {
+  history.replaceState(null, '', '/');
+  scan.click();
+}
 )JS";
 
 struct PageState {
@@ -301,14 +329,15 @@ inline std::string page(const AppConfig &c, const PageState &state) {
     if (c.fixtures[i].used)
       p += fixture_row(std::to_string(i), c.fixtures[i]);
   p += "</div><button type=\"button\" id=\"add\">Add fixture</button>";
-  if (!state.matter_running)
+  if (state.matter_running)
+    p += "<fieldset><legend>Find new lights</legend><p>Scanning restarts the bridge in setup mode. Save other changes "
+         "first.</p><label>Setup code (serial console)<input type=\"password\" id=\"rescancode\" autocomplete=\"off\">"
+         "</label><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>"
+         "</fieldset>";
+  else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
   p += "<h2>Save</h2>" + (state.matter_running ? code_input() : std::string()) +
        "<button>Save and restart</button></form>";
-  if (state.matter_running)
-    p += "<h2>Find lights</h2><form method=\"post\" action=\"/setup-mode\"><p>Bluetooth scanning needs setup mode; "
-         "the bridge is offline meanwhile.</p>" +
-         code_input() + "<button>Restart in setup mode</button></form>";
   p += "<template id=\"row\">" + fixture_row("__N__", FixtureConfig{}) + "</template><script>";
   p += SCRIPT;
   p += "</script></body></html>";

@@ -48,7 +48,8 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
 - **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
   server is not verified, so a fake access point could capture the credentials.
 - **Odelic lights**: lighting ID and up to 10 fixtures (name and MAC).
-- **Scan** (setup mode only): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
+- **Add or remove fixtures** in either mode, then save; the device restarts and updates the Matter endpoints.
+- **Scan** (runs in setup mode; the button in normal mode restarts into it first): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
   A MAC can always be typed by hand. A light that is connected to
   something else (this bridge, ESPHome, the phone app) may not advertise.
 - Matter has no list of networks to join: the hub adds the device using the pairing code and gives it the Thread
