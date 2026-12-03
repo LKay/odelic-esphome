@@ -8,9 +8,10 @@
 #include <app/server/Server.h>
 #include <common_macros.h>
 #include <platform/ESP32/OpenthreadLauncher.h>
-#include <setup_payload/OnboardingCodesUtil.h>
+#include <esp_matter_providers.h>
 #include "config.h"
 #include "odelic_ble.h"
+#include "pairing.h"
 
 using namespace esp_matter;
 using namespace chip::app::Clusters;
@@ -33,7 +34,6 @@ static esp_err_t attribute_cb(attribute::callback_type_t type, uint16_t endpoint
   const int slot = slot_of(endpoint_id);
   if (type != attribute::PRE_UPDATE || !s_accept || slot < 0)
     return ESP_OK;
-  const FixtureConfig &f = g_config.fixtures[slot];
   if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
     odelic::ble_command(slot, odelic::Field::ON, val->val.b);
   } else if (cluster_id == LevelControl::Id && attribute_id == LevelControl::Attributes::CurrentLevel::Id) {
@@ -42,7 +42,7 @@ static esp_err_t attribute_cb(attribute::callback_type_t type, uint16_t endpoint
   } else if (cluster_id == ColorControl::Id && attribute_id == ColorControl::Attributes::ColorTemperatureMireds::Id) {
     if (val->val.u16)
       odelic::ble_command(slot, odelic::Field::COLOR,
-                          odelic::protocol::mireds_to_step(val->val.u16, f.kelvin_warm, f.kelvin_cool));
+                          odelic::protocol::mireds_to_step(val->val.u16, g_config.kelvin_warm, g_config.kelvin_cool));
   }
   return ESP_OK;
 }
@@ -59,7 +59,6 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
   const uint16_t ep = s_endpoints[slot];
   if (!ep)
     return;
-  const FixtureConfig &f = g_config.fixtures[slot];
   lock::ScopedChipStackLock lock(portMAX_DELAY);
   report(ep, BridgedDeviceBasicInformation::Id, BridgedDeviceBasicInformation::Attributes::Reachable::Id,
          esp_matter_bool(reachable));
@@ -79,9 +78,10 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
   if (attribute::get_val(ep, ColorControl::Id, ColorControl::Attributes::ColorTemperatureMireds::Id, &current) !=
           ESP_OK ||
       !current.val.u16 ||
-      odelic::protocol::mireds_to_step(current.val.u16, f.kelvin_warm, f.kelvin_cool) != actual.color)
-    report(ep, ColorControl::Id, ColorControl::Attributes::ColorTemperatureMireds::Id,
-           esp_matter_uint16(odelic::protocol::step_to_mireds(actual.color, f.kelvin_warm, f.kelvin_cool)));
+      odelic::protocol::mireds_to_step(current.val.u16, g_config.kelvin_warm, g_config.kelvin_cool) != actual.color)
+    report(
+        ep, ColorControl::Id, ColorControl::Attributes::ColorTemperatureMireds::Id,
+        esp_matter_uint16(odelic::protocol::step_to_mireds(actual.color, g_config.kelvin_warm, g_config.kelvin_cool)));
 }
 
 // BLE belongs to Matter until the device is commissioned and the window is closed.
@@ -113,10 +113,9 @@ static void event_cb(const ChipDeviceEvent *event, intptr_t) {
   }
 }
 
-static esp_err_t device_type_cb(endpoint_t *endpoint, uint32_t device_type_id, void *priv_data) {
+static esp_err_t device_type_cb(endpoint_t *endpoint, uint32_t device_type_id, void *) {
   if (device_type_id != ESP_MATTER_COLOR_TEMPERATURE_LIGHT_DEVICE_TYPE_ID)
     return ESP_ERR_NOT_SUPPORTED;
-  const FixtureConfig &f = *static_cast<const FixtureConfig *>(priv_data);
   endpoint::color_temperature_light::config_t light;
   light.on_off.on_off = false;
   light.on_off_lighting.start_up_on_off = nullptr;
@@ -125,8 +124,9 @@ static esp_err_t device_type_cb(endpoint_t *endpoint, uint32_t device_type_id, v
   light.level_control_lighting.start_up_current_level = nullptr;
   light.color_control.color_mode = static_cast<uint8_t>(ColorControl::ColorMode::kColorTemperature);
   light.color_control.enhanced_color_mode = static_cast<uint8_t>(ColorControl::ColorMode::kColorTemperature);
-  const uint16_t min = odelic::protocol::step_to_mireds(odelic::protocol::COLOR_STEP_MAX, f.kelvin_warm, f.kelvin_cool);
-  const uint16_t max = odelic::protocol::step_to_mireds(0, f.kelvin_warm, f.kelvin_cool);
+  const uint16_t min =
+      odelic::protocol::step_to_mireds(odelic::protocol::COLOR_STEP_MAX, g_config.kelvin_warm, g_config.kelvin_cool);
+  const uint16_t max = odelic::protocol::step_to_mireds(0, g_config.kelvin_warm, g_config.kelvin_cool);
   light.color_control_color_temperature.color_temperature_mireds = (min + max) / 2;
   light.color_control_color_temperature.color_temp_physical_min_mireds = min;
   light.color_control_color_temperature.color_temp_physical_max_mireds = max;
@@ -198,6 +198,7 @@ void matter_bridge_run() {
   thread.port_config.task_queue_size = 10;
   set_openthread_platform_config(&thread);
 
+  set_custom_commissionable_data_provider(pairing_provider());
   ESP_ERROR_CHECK(esp_matter::start(event_cb));
   create_fixtures(node, endpoint::get_id(aggregator));
   odelic::ble_start(state_cb);
@@ -224,13 +225,6 @@ MatterStatus matter_bridge_status() {
   status.running = true;
   status.fabrics = server.GetFabricTable().FabricCount();
   status.window_open = server.GetCommissioningWindowManager().IsCommissioningWindowOpen();
-  const chip::RendezvousInformationFlags rendezvous(chip::RendezvousInformationFlag::kBLE);
-  char qr[128] = {}, manual[32] = {};
-  chip::MutableCharSpan qr_span(qr), manual_span(manual);
-  if (GetQRCode(qr_span, rendezvous) == CHIP_NO_ERROR)
-    status.qr_payload.assign(qr_span.data(), qr_span.size());
-  if (GetManualPairingCode(manual_span, rendezvous) == CHIP_NO_ERROR)
-    status.manual_code.assign(manual_span.data(), manual_span.size());
   return status;
 }
 

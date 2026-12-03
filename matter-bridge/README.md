@@ -44,10 +44,12 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 Saving always restarts the device. Leaving Wi-Fi blank disables the web page in normal mode.
 
 ## Web page
-- **Matter pairing** (normal mode): QR code and manual code, and a button that opens a pairing window for another hub.
+- **Matter pairing**: this device's pairing code and QR, always shown; in normal mode also a button that opens a
+  pairing window for another hub.
 - **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
   server is not verified, so a fake access point could capture the credentials.
-- **Odelic lights**: lighting ID and up to 10 fixtures (name and MAC).
+- **Odelic lights**: lighting ID, one colour temperature range for all fixtures, and up to 10 fixtures (name and
+  MAC).
 - **Add or remove fixtures** in either mode, then save; the device restarts and updates the Matter endpoints.
 - **Scan** (runs in setup mode; the button in normal mode restarts into it first): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
   A MAC can always be typed by hand. A light that is connected to
@@ -62,14 +64,14 @@ Needs Python 3 and a C++17 compiler. From `matter-bridge/`:
 
 ```
 python3 preview/serve.py                # setup mode, http://localhost:8080
-python3 preview/serve.py --mode normal  # with the Matter pairing buttons
+python3 preview/serve.py --mode normal  # with the pairing window button
 ```
 It runs the firmware's page and form checks. The scan results are made up, nothing is written to disk, and the
-QR code is not generated. After editing `main/form.h`, restart the script.
+pairing code is a sample and no QR is drawn. After editing `main/form.h`, restart the script.
 
-**Only pairing asks for the setup code** (printed on the serial console): showing the pairing code or opening a
-pairing window. Anyone who can reach the page can change Wi-Fi and fixtures without it. Posts from other websites
-are rejected; open the page by IP address or `odelic-XXXX`.
+**Only opening a pairing window asks for the setup code** (printed on the serial console). The pairing code and QR
+are always shown, so anyone who can reach the page sees them, and can change Wi-Fi and fixtures. Posts from other
+websites are rejected; open the page by IP address or `odelic-XXXX`.
 
 ## BOOT button (press after the device has started)
 | Hold | Result |
@@ -86,9 +88,11 @@ is regenerated (the hotspot password stays the same).
 The page is plain HTTP, visible to anyone on your network (changes need no code), and NVS is not encrypted.
 
 ## Pairing
-Add OpenThread Border Router and your hub on the same network. Uses Matter test credentials
-(manual code 34970112332, QR printed on the console). Hubs treat it as uncertified: some warn,
-and some need the test vendor/product ID registered in their developer console first.
+Add OpenThread Border Router and your hub on the same network. The bridge creates its own random pairing code on
+first boot; the web page shows it with the QR code, in both modes. It is kept across restarts, reflashing without
+erase and removal from the last hub. `idf.py erase-flash` or holding BOOT for 20 s creates a new one.
+Device certificates and vendor/product ID are still Matter test values, so hubs treat it as uncertified: some warn,
+and some need the test IDs registered in their developer console first.
 To add a second hub, use "share device" from the first one.
 Bluetooth connections to fixtures start only after commissioning finishes.
 Close the ConnectedLighting app and stop the ESPHome bridge: a fixture may accept only one connection.
@@ -103,6 +107,7 @@ Close the ConnectedLighting app and stop the ESPHome bridge: a fixture may accep
   If it does, Matter did not start NimBLE and the firmware must initialise it.
 - Free heap with fixtures connected. Ten is the configured ceiling, not a tested number: add them one at a time.
 - Enterprise Wi-Fi, the scan and the pairing page.
+- Pairing with the generated code: scan the QR from the page, then check it against the one on the serial console.
 - Reconnection while Thread is active (connection setup relies on BLE scanning, the weak coexistence case).
 - If a fixture never connects, try the "Random" address type.
 

@@ -13,6 +13,7 @@
 #include "config.h"
 #include "form.h"
 #include "matter_bridge.h"
+#include "pairing.h"
 #include "text.h"
 
 static constexpr uint64_t RESTART_DELAY_US = 1500000;  // lets the browser receive the reply
@@ -43,27 +44,27 @@ static void append_qr_svg(esp_qrcode_handle_t qr, void *out) {
   svg += "\"/></svg>";
 }
 
-static std::string pairing_html() {
-  const MatterStatus status = matter_bridge_status();
-  std::string p = "<p>Paired with " + std::to_string(status.fabrics) + " hub(s). Pairing window " +
-                  (status.window_open ? "open." : "closed: open it before scanning.") + "</p>";
-  if (!status.qr_payload.empty()) {
-    esp_qrcode_config_t qr = {};
-    qr.display_func_with_cb = append_qr_svg;
-    qr.max_qrcode_version = 10;
-    qr.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
-    qr.user_data = &p;
-    if (esp_qrcode_generate(&qr, status.qr_payload.c_str()) != ESP_OK)
-      p += "<p>QR code could not be drawn.</p>";
-    p += "<p class=\"code\">" + text::html_escape(status.manual_code) + "</p><p>" +
-         text::html_escape(status.qr_payload) + "</p>";
-  }
-  return p;
+static std::string pairing_html(const MatterStatus &status) {
+  std::string p;
+  if (status.running)
+    p += "<p>Paired with " + std::to_string(status.fabrics) + " hub(s). Pairing window " +
+         (status.window_open ? "open." : "closed: open it before pairing.") + "</p>";
+  else
+    p += "<p>Pair once the lighting ID and a fixture are saved and the bridge has restarted.</p>";
+  const std::string payload = pairing_qr_payload();
+  esp_qrcode_config_t qr = {};
+  qr.display_func_with_cb = append_qr_svg;
+  qr.max_qrcode_version = 10;
+  qr.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
+  qr.user_data = &p;
+  if (esp_qrcode_generate(&qr, payload.c_str()) != ESP_OK)
+    p += "<p>QR code could not be drawn.</p>";
+  return p + form::code_text(pairing_manual_code(), payload);
 }
 
-static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message,
-                           const std::string &pairing = "") {
-  form::PageState state{matter_bridge_status().running, !config_load_ca().empty(), message, pairing};
+static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message) {
+  const MatterStatus matter = matter_bridge_status();
+  form::PageState state{matter.running, !config_load_ca().empty(), message, pairing_html(matter)};
   const std::string body = form::page(g_config, state);
   httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -139,15 +140,13 @@ static esp_err_t pair_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
-  // Only pairing needs the setup code: it would let someone add their own hub.
+  // Opening a window needs the setup code: it would let someone add their own hub.
   if (fields["code"] != g_config.setup_code) {
     vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
     return send_text(req, "403 Forbidden", "Wrong setup code");
   }
-  std::string message;
-  if (fields["action"] == "open" && !matter_bridge_open_pairing_window())
-    message = "Could not open the pairing window";
-  return send_page(req, "200 OK", message, pairing_html());
+  const bool opened = matter_bridge_open_pairing_window();
+  return send_page(req, "200 OK", opened ? "Pairing window open." : "Could not open the pairing window");
 }
 
 static esp_err_t scan_handler(httpd_req_t *req) {

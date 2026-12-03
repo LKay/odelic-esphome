@@ -7,7 +7,7 @@
 constexpr size_t MAX_FIXTURES = 10;
 constexpr size_t MAX_CA_CERT = 3500;  // PEM bytes, stored separately from AppConfig
 constexpr uint16_t DEFAULT_KELVIN_WARM = 2700, DEFAULT_KELVIN_COOL = 6500;
-constexpr uint32_t CONFIG_VERSION = 2;  // other versions are discarded on load
+constexpr uint32_t CONFIG_VERSION = 3;  // other versions are discarded on load
 
 enum class WifiSecurity : uint8_t { OPEN, PERSONAL, ENTERPRISE_PEAP, ENTERPRISE_TTLS };
 
@@ -17,7 +17,6 @@ struct FixtureConfig {
   uint8_t addr[6];  // BLE address, least significant byte first (NimBLE order)
   uint8_t addr_random;
   uint8_t unit;
-  uint16_t kelvin_warm, kelvin_cool;
   uint16_t endpoint_id;  // assigned Matter endpoint, 0 = not yet created
 };
 
@@ -29,7 +28,9 @@ struct AppConfig {
   char wifi_pass[65];
   char wifi_user[65];      // enterprise only
   char wifi_identity[65];  // enterprise outer identity; empty = username
-  char setup_code[33];     // asked by the web page before Matter pairing
+  char setup_code[33];     // asked by the web page before opening a pairing window
+  // Colour range of the fixtures, shared by all of them.
+  uint16_t kelvin_warm{DEFAULT_KELVIN_WARM}, kelvin_cool{DEFAULT_KELVIN_COOL};
   FixtureConfig fixtures[MAX_FIXTURES];
 };
 

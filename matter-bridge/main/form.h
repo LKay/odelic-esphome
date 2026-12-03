@@ -83,19 +83,11 @@ inline std::string apply_fixtures(Fields &in, const AppConfig &current, AppConfi
     }
     FixtureConfig &f = next.fixtures[count];
     const std::string where = "Fixture " + std::to_string(count + 1) + ": ";
-    const auto number = [&](const char *key, long fallback, long min, long max, long &out) {
-      const std::string v = in[key + n];
-      out = fallback;
-      return v.empty() || text::parse_number(v, min, max, out);
-    };
-    long unit, warm, cool;
     if (!text::parse_mac(mac, f.addr))
       return where + "invalid MAC address";
-    if (!number("unit", 0, 0, 255, unit))
+    long unit = 0;
+    if (!in["unit" + n].empty() && !text::parse_number(in["unit" + n], 0, 255, unit))
       return where + "unit must be 0-255";
-    if (!number("warm", DEFAULT_KELVIN_WARM, 1000, 20000, warm) ||
-        !number("cool", DEFAULT_KELVIN_COOL, 1000, 20000, cool) || warm >= cool)
-      return where + "check the colour range";
     const std::string name = in["name" + n].empty() ? "Odelic " + std::to_string(count + 1) : in["name" + n];
     if (name.size() > 24)
       return where + "name is too long (24 bytes)";
@@ -106,8 +98,6 @@ inline std::string apply_fixtures(Fields &in, const AppConfig &current, AppConfi
     f.used = true;
     f.addr_random = in["type" + n] == "1";
     f.unit = unit;
-    f.kelvin_warm = warm;
-    f.kelvin_cool = cool;
     // Keep the Matter endpoint when the same fixture stays configured, even if it moves rows.
     for (const auto &old : current.fixtures)
       if (old.used && !memcmp(old.addr, f.addr, 6))
@@ -129,6 +119,14 @@ inline Result apply(Fields &in, const AppConfig &current) {
     }
     copy(r.config.lighting_id, sizeof(r.config.lighting_id), id);
   }
+  long warm = current.kelvin_warm, cool = current.kelvin_cool;  // blank keeps
+  if ((!in["warm"].empty() && !text::parse_number(in["warm"], 1000, 20000, warm)) ||
+      (!in["cool"].empty() && !text::parse_number(in["cool"], 1000, 20000, cool)) || warm >= cool) {
+    r.error = "Check the colour range";
+    return r;
+  }
+  r.config.kelvin_warm = warm;
+  r.config.kelvin_cool = cool;
   r.error = apply_wifi(in, current, r);
   if (r.error.empty())
     r.error = apply_fixtures(in, current, r.config);
@@ -159,8 +157,6 @@ inline std::string fixture_row(const std::string &n, const FixtureConfig &f) {
   p += "<details><summary>Advanced</summary><label>Address type<select name=\"type" + n + "\">" +
        option(0, f.addr_random, "Public") + option(1, f.addr_random, "Random") + "</select></label>";
   p += input("Unit", "unit" + n, std::to_string(f.used ? f.unit : 0), "number", "min=\"0\" max=\"255\"");
-  p += input("Warmest colour (K)", "warm" + n, std::to_string(f.used ? f.kelvin_warm : DEFAULT_KELVIN_WARM), "number");
-  p += input("Coolest colour (K)", "cool" + n, std::to_string(f.used ? f.kelvin_cool : DEFAULT_KELVIN_COOL), "number");
   p += "</details><button type=\"button\" class=\"remove\">Remove</button></fieldset>";
   return p;
 }
@@ -280,11 +276,18 @@ if (scan && location.search == '?scan=1') {
 }
 )JS";
 
+inline std::string code_text(const std::string &manual, const std::string &qr) {
+  // Grouped 4-3-4, the way hub apps and printed labels show it.
+  const std::string grouped =
+      manual.size() == 11 ? manual.substr(0, 4) + "-" + manual.substr(4, 3) + "-" + manual.substr(7) : manual;
+  return "<p class=\"code\">" + text::html_escape(grouped) + "</p><p>" + text::html_escape(qr) + "</p>";
+}
+
 struct PageState {
   bool matter_running;  // false in setup mode, where Bluetooth scanning is available instead
   bool has_ca;
   std::string message;
-  std::string pairing;  // extra HTML for the Matter section, after the code was checked
+  std::string pairing;  // pairing code, QR and status
 };
 
 inline std::string page(const AppConfig &c, const PageState &state) {
@@ -295,16 +298,10 @@ inline std::string page(const AppConfig &c, const PageState &state) {
   if (!state.message.empty())
     p += "<p><strong>" + text::html_escape(state.message) + "</strong></p>";
 
-  p += "<h2>Matter pairing</h2>";
-  if (state.matter_running) {
-    p += state.pairing;
+  p += "<h2>Matter pairing</h2>" + state.pairing;
+  if (state.matter_running)
     p += "<form method=\"post\" action=\"/pair\">" + code_input() +
-         "<button name=\"action\" value=\"show\">Show pairing code and QR</button>"
-         "<button name=\"action\" value=\"open\">Open pairing window (add a hub)</button></form>";
-  } else {
-    p += "<p>The pairing code appears here once the lighting ID and a fixture are saved and the bridge runs "
-         "on your Wi-Fi.</p>";
-  }
+         "<button>Open pairing window (add a hub)</button></form>";
 
   p += "<form id=\"settings\" method=\"post\" action=\"/save\" autocomplete=\"off\"><h2>Wi-Fi</h2>";
   p += input("Network name (blank = off)", "ssid", c.wifi_ssid, "text", "maxlength=\"32\"");
@@ -324,6 +321,8 @@ inline std::string page(const AppConfig &c, const PageState &state) {
   p += "<h2>Odelic lights</h2>";
   p += input(c.lighting_id[0] ? "Lighting ID (saved; blank keeps it)" : "Lighting ID (8 digits)", "lighting_id", "",
              "password", "inputmode=\"numeric\" maxlength=\"8\"");
+  p += input("Warmest colour (K), all fixtures", "warm", std::to_string(c.kelvin_warm), "number");
+  p += input("Coolest colour (K), all fixtures", "cool", std::to_string(c.kelvin_cool), "number");
   p += "<div id=\"fixtures\" data-max=\"" + std::to_string(MAX_FIXTURES) + "\">";
   for (size_t i = 0; i < MAX_FIXTURES; i++)
     if (c.fixtures[i].used)

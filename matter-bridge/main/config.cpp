@@ -13,7 +13,7 @@ void config_load() {
   size_t size = sizeof(g_config);
   if (nvs_get_blob(h, "config", &g_config, &size) != ESP_OK || size != sizeof(g_config) ||
       g_config.version != CONFIG_VERSION) {
-    memset(&g_config, 0, sizeof(g_config));
+    g_config = AppConfig{};
     g_config.version = CONFIG_VERSION;
   }
   nvs_close(h);

@@ -3,6 +3,7 @@
 #include <cstring>
 #include "../main/button.h"
 #include "../main/form.h"
+#include "../main/matter_payload.h"
 #include "../main/protocol.h"
 #include "../main/text.h"
 using namespace odelic::protocol;
@@ -38,7 +39,7 @@ int main() {
                   {"lighting_id", "00010007"}, {"name3", "Desk"}, {"mac3", "ec:c5:7f:01:02:03"}};
   form::Result r = form::apply(in, current);
   assert(r.error.empty() && r.config.fixtures[0].used && !r.config.fixtures[1].used);
-  assert(r.config.fixtures[0].kelvin_warm == 2700 && text::odelic_address(r.config.fixtures[0].addr));
+  assert(r.config.kelvin_warm == 2700 && text::odelic_address(r.config.fixtures[0].addr));
   // blank password keeps the saved one only for the same network
   AppConfig saved = r.config;
   saved.fixtures[0].endpoint_id = 7;
@@ -75,5 +76,17 @@ int main() {
   assert(form::apply(in, corp).error.empty());
   in["ca_remove"] = "1";
   assert(!form::apply(in, corp).error.empty());
+  // published Matter test values (VID 0xFFF1, PID 0x8000, discriminator 3840, passcode 20202021)
+  assert(payload::manual_code(20202021, 3840) == "34970112332");
+  assert(payload::qr_payload(0xFFF1, 0x8000, 3840, 20202021) == "MT:Y.K9042C00KA0648G00");
+  assert(payload::valid_passcode(1) && payload::valid_passcode(99999998));
+  assert(!payload::valid_passcode(0) && !payload::valid_passcode(11111111) && !payload::valid_passcode(12345678));
+  assert(!payload::valid_passcode(87654321) && !payload::valid_passcode(99999999));
+  in = {{"security", "0"}, {"ssid", "open"}, {"warm", "3000"}, {"cool", "5000"}};
+  r = form::apply(in, saved);
+  assert(r.error.empty() && r.config.kelvin_warm == 3000 && r.config.kelvin_cool == 5000);
+  in["warm"] = "6000";
+  assert(!form::apply(in, saved).error.empty());
+  assert(form::code_text("34970112332", "MT:X").find("3497-011-2332") != std::string::npos);
   puts("all host tests passed");
 }

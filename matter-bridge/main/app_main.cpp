@@ -9,6 +9,7 @@
 #include "button.h"
 #include "config.h"
 #include "matter_bridge.h"
+#include "pairing.h"
 #include "wifi_net.h"
 
 static const char *TAG = "app";
@@ -52,7 +53,7 @@ static void button_task(void *) {
           ESP_LOGW(TAG, "release now: forget Wi-Fi and open setup hotspot");
       }
       if (held >= button::ERASE_MS) {
-        // Removes Wi-Fi, fixtures, lighting ID, setup code, Thread credentials and Matter pairings.
+        // Removes Wi-Fi, fixtures, lighting ID, setup and pairing codes, Thread credentials and Matter pairings.
         ESP_LOGW(TAG, "erasing all settings");
         ESP_ERROR_CHECK(nvs_flash_erase());
         esp_restart();
@@ -79,6 +80,7 @@ extern "C" void app_main() {
   }
   ESP_ERROR_CHECK(err);
   config_load();
+  pairing_load();
   ESP_ERROR_CHECK(xTaskCreate(button_task, "button", 4096, nullptr, 3, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
   const SetupRequest request = config_take_setup_request();
   if (request != SetupRequest::NONE || !config_complete())

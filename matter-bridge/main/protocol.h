@@ -34,7 +34,7 @@ inline uint8_t quantize(float brightness) {
   return static_cast<uint8_t>(
       std::clamp(static_cast<int>(std::lround(brightness * BRIGHTNESS_STEPS)), 1, int(BRIGHTNESS_STEPS)));
 }
-// kelvin_warm is the colour at step 0, kelvin_cool at step 20 (per fixture model).
+// kelvin_warm is the colour at step 0, kelvin_cool at step 20 (set by the user for all fixtures).
 inline uint8_t mireds_to_step(float mireds, float kelvin_warm, float kelvin_cool) {
   const float position = (1000000.0f / mireds - kelvin_warm) / (kelvin_cool - kelvin_warm);
   return static_cast<uint8_t>(
