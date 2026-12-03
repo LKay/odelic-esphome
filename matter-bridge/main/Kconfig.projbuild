@@ -1,0 +1,5 @@
+menu "Odelic bridge"
+    config ODELIC_BUTTON_GPIO
+        int "Setup button GPIO (BOOT button)"
+        default 28
+endmenu

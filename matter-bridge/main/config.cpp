@@ -1,0 +1,76 @@
+#include "config.h"
+#include <cstring>
+#include <bootloader_random.h>
+#include <esp_random.h>
+#include <nvs.h>
+
+AppConfig g_config;
+static constexpr uint32_t CONFIG_VERSION = 1;
+static const char *NS = "odelic_cfg";
+
+void config_load() {
+  nvs_handle_t h;
+  ESP_ERROR_CHECK(nvs_open(NS, NVS_READWRITE, &h));
+  size_t size = sizeof(g_config);
+  if (nvs_get_blob(h, "config", &g_config, &size) != ESP_OK || size != sizeof(g_config) ||
+      g_config.version != CONFIG_VERSION) {
+    memset(&g_config, 0, sizeof(g_config));
+    g_config.version = CONFIG_VERSION;
+  }
+  nvs_close(h);
+  if (!g_config.setup_code[0]) {
+    static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
+    // Called before the radios start, so mix in the bootloader RNG source explicitly.
+    uint8_t random[10];
+    bootloader_random_enable();
+    esp_fill_random(random, sizeof(random));
+    bootloader_random_disable();
+    for (size_t i = 0; i < 10; i++)
+      g_config.setup_code[i] = alphabet[random[i] % (sizeof(alphabet) - 1)];
+    ESP_ERROR_CHECK(config_save());
+  }
+}
+
+esp_err_t config_save() {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+  if (err != ESP_OK)
+    return err;
+  err = nvs_set_blob(h, "config", &g_config, sizeof(g_config));
+  if (err == ESP_OK)
+    err = nvs_commit(h);
+  nvs_close(h);
+  return err;
+}
+
+bool config_complete() {
+  if (strlen(g_config.lighting_id) != 8)
+    return false;
+  for (const auto &f : g_config.fixtures)
+    if (f.used)
+      return true;
+  return false;
+}
+
+void config_request_setup() {
+  nvs_handle_t h;
+  if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
+    return;
+  nvs_set_u8(h, "setup", 1);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+bool config_take_setup_request() {
+  nvs_handle_t h;
+  if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
+    return false;
+  uint8_t v = 0;
+  nvs_get_u8(h, "setup", &v);
+  if (v) {
+    nvs_erase_key(h, "setup");
+    nvs_commit(h);
+  }
+  nvs_close(h);
+  return v != 0;
+}
