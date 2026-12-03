@@ -96,4 +96,16 @@ inline bool parse_number(const std::string &s, long min, long max, long &out) {
 inline bool valid_lighting_id(const std::string &s) {
   return s.size() == 8 && s.find_first_not_of("0123456789") == std::string::npos;
 }
+// Address prefix observed on Odelic fixtures (see docs/runtime-setup.md). addr is in NimBLE order.
+inline bool odelic_address(const uint8_t addr[6]) { return addr[5] == 0xEC && addr[4] == 0xC5 && addr[3] == 0x7F; }
+inline std::string json_string(const std::string &in) {
+  std::string out = "\"";
+  for (unsigned char c : in) {
+    if (c == '"' || c == '\\')
+      out += '\\', out += c;
+    else
+      out += (c >= 0x20 && c < 0x7f) ? static_cast<char>(c) : '?';
+  }
+  return out + "\"";
+}
 }  // namespace text

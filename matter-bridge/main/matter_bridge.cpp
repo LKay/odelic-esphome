@@ -8,6 +8,7 @@
 #include <app/server/Server.h>
 #include <common_macros.h>
 #include <platform/ESP32/OpenthreadLauncher.h>
+#include <setup_payload/OnboardingCodesUtil.h>
 #include "config.h"
 #include "odelic_ble.h"
 
@@ -17,6 +18,8 @@ using namespace chip::app::Clusters;
 static const char *TAG = "bridge";
 static uint16_t s_endpoints[MAX_FIXTURES];
 static std::atomic<bool> s_accept{false};
+static std::atomic<bool> s_running{false};
+static constexpr uint32_t PAIRING_WINDOW_S = 900;
 
 static int slot_of(uint16_t endpoint_id) {
   for (size_t i = 0; i < MAX_FIXTURES; i++)
@@ -199,6 +202,7 @@ void matter_bridge_run() {
   create_fixtures(node, endpoint::get_id(aggregator));
   odelic::ble_start(state_cb);
   s_accept = true;
+  s_running = true;
   lock::ScopedChipStackLock lock(portMAX_DELAY);
   update_ble_permission();
 }
@@ -209,4 +213,38 @@ void matter_bridge_factory_reset() {
   config_save();
   esp_matter_bridge::factory_reset();
   esp_matter::factory_reset();
+}
+
+MatterStatus matter_bridge_status() {
+  MatterStatus status{};
+  if (!s_running)
+    return status;
+  lock::ScopedChipStackLock lock(portMAX_DELAY);
+  auto &server = chip::Server::GetInstance();
+  status.running = true;
+  status.fabrics = server.GetFabricTable().FabricCount();
+  status.window_open = server.GetCommissioningWindowManager().IsCommissioningWindowOpen();
+  const chip::RendezvousInformationFlags rendezvous(chip::RendezvousInformationFlag::kBLE);
+  char qr[128] = {}, manual[32] = {};
+  chip::MutableCharSpan qr_span(qr), manual_span(manual);
+  if (GetQRCode(qr_span, rendezvous) == CHIP_NO_ERROR)
+    status.qr_payload.assign(qr_span.data(), qr_span.size());
+  if (GetManualPairingCode(manual_span, rendezvous) == CHIP_NO_ERROR)
+    status.manual_code.assign(manual_span.data(), manual_span.size());
+  return status;
+}
+
+// The first hub pairs over Bluetooth. Further hubs find the already networked device through DNS-SD.
+bool matter_bridge_open_pairing_window() {
+  if (!s_running)
+    return false;
+  lock::ScopedChipStackLock lock(portMAX_DELAY);
+  auto &server = chip::Server::GetInstance();
+  auto &window = server.GetCommissioningWindowManager();
+  if (window.IsCommissioningWindowOpen())
+    return true;
+  const auto advertise = server.GetFabricTable().FabricCount() ? chip::CommissioningWindowAdvertisement::kDnssdOnly
+                                                               : chip::CommissioningWindowAdvertisement::kAllSupported;
+  return window.OpenBasicCommissioningWindow(chip::System::Clock::Seconds32(PAIRING_WINDOW_S), advertise) ==
+         CHIP_NO_ERROR;
 }

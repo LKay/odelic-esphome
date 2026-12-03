@@ -612,7 +612,7 @@ void ble_start(StateCallback callback) {
     s_home[i] = home >> (8 * i);
     s_password[i] = g_config.lighting_id[i + 4];
   }
-  s_queue = xQueueCreate(24, sizeof(Event));
+  s_queue = xQueueCreate(32, sizeof(Event));
   ESP_ERROR_CHECK(s_queue ? ESP_OK : ESP_ERR_NO_MEM);
   ESP_ERROR_CHECK(xTaskCreate(worker, "odelic", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }

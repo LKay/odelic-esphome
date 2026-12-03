@@ -1,7 +1,9 @@
 #include "wifi_net.h"
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <dhcpserver/dhcpserver.h>
+#include <esp_eap_client.h>
 #include <esp_event.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -73,6 +75,28 @@ static void device_name(char *out, size_t size, const char *prefix) {
   snprintf(out, size, "%s-%02X%02X", prefix, mac[4], mac[5]);
 }
 
+static const unsigned char *bytes(const char *s) { return reinterpret_cast<const unsigned char *>(s); }
+
+static void set_enterprise_credentials() {
+  const char *identity = g_config.wifi_identity[0] ? g_config.wifi_identity : g_config.wifi_user;
+  ESP_ERROR_CHECK(esp_eap_client_set_identity(bytes(identity), strlen(identity)));
+  ESP_ERROR_CHECK(esp_eap_client_set_username(bytes(g_config.wifi_user), strlen(g_config.wifi_user)));
+  ESP_ERROR_CHECK(esp_eap_client_set_password(bytes(g_config.wifi_pass), strlen(g_config.wifi_pass)));
+  if (g_config.wifi_security == WifiSecurity::ENTERPRISE_TTLS) {
+    ESP_ERROR_CHECK(esp_eap_client_set_eap_methods(ESP_EAP_TYPE_TTLS));
+    ESP_ERROR_CHECK(esp_eap_client_set_ttls_phase2_method(ESP_EAP_TTLS_PHASE2_MSCHAPV2));
+  } else {
+    ESP_ERROR_CHECK(esp_eap_client_set_eap_methods(ESP_EAP_TYPE_PEAP));
+  }
+  static std::string ca;  // the supplicant keeps the pointer
+  ca = config_load_ca();
+  if (ca.empty())
+    ESP_LOGW(TAG, "no CA certificate: the authentication server is not verified");
+  else
+    ESP_ERROR_CHECK(esp_eap_client_set_ca_cert(bytes(ca.c_str()), ca.size() + 1));
+  ESP_ERROR_CHECK(esp_wifi_sta_enterprise_enable());
+}
+
 // Power saving stays at the default (modem sleep), which sharing the radio with BLE requires.
 static void start_station() {
   esp_netif_t *netif = esp_netif_create_default_wifi_sta();
@@ -81,9 +105,14 @@ static void start_station() {
   ESP_ERROR_CHECK(esp_netif_set_hostname(netif, hostname));
   wifi_config_t cfg = {};
   memcpy(cfg.sta.ssid, g_config.wifi_ssid, strnlen(g_config.wifi_ssid, 32));
-  memcpy(cfg.sta.password, g_config.wifi_pass, strnlen(g_config.wifi_pass, 64));
+  if (g_config.wifi_security == WifiSecurity::PERSONAL) {
+    memcpy(cfg.sta.password, g_config.wifi_pass, strnlen(g_config.wifi_pass, 64));
+    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;  // refuse weaker look-alike networks
+  }
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+  if (is_enterprise(g_config.wifi_security))
+    set_enterprise_credentials();
   ESP_ERROR_CHECK(esp_wifi_start());
   s_reconnect = true;
   ESP_ERROR_CHECK(esp_wifi_connect());

@@ -5,7 +5,6 @@
 #include <nvs.h>
 
 AppConfig g_config;
-static constexpr uint32_t CONFIG_VERSION = 1;
 static const char *NS = "odelic_cfg";
 
 void config_load() {
@@ -57,25 +56,58 @@ bool config_complete() {
   return false;
 }
 
-void config_request_hotspot() {
+std::string config_load_ca() {
+  nvs_handle_t h;
+  if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK)
+    return "";
+  size_t size = 0;
+  std::string pem;
+  if (nvs_get_blob(h, "ca", nullptr, &size) == ESP_OK && size > 0 && size <= MAX_CA_CERT) {
+    pem.resize(size);
+    if (nvs_get_blob(h, "ca", &pem[0], &size) != ESP_OK)
+      pem.clear();
+  }
+  nvs_close(h);
+  return pem;
+}
+
+esp_err_t config_save_ca(const std::string &pem) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+  if (err != ESP_OK)
+    return err;
+  if (pem.empty()) {
+    err = nvs_erase_key(h, "ca");
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+      err = ESP_OK;
+  } else {
+    err = nvs_set_blob(h, "ca", pem.data(), pem.size());
+  }
+  if (err == ESP_OK)
+    err = nvs_commit(h);
+  nvs_close(h);
+  return err;
+}
+
+void config_request_setup(SetupRequest request) {
   nvs_handle_t h;
   if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
     return;
-  nvs_set_u8(h, "hotspot", 1);
+  nvs_set_u8(h, "setup", static_cast<uint8_t>(request));
   nvs_commit(h);
   nvs_close(h);
 }
 
-bool config_take_hotspot_request() {
+SetupRequest config_take_setup_request() {
   nvs_handle_t h;
   if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
-    return false;
+    return SetupRequest::NONE;
   uint8_t v = 0;
-  nvs_get_u8(h, "hotspot", &v);
+  nvs_get_u8(h, "setup", &v);
   if (v) {
-    nvs_erase_key(h, "hotspot");
+    nvs_erase_key(h, "setup");
     nvs_commit(h);
   }
   nvs_close(h);
-  return v != 0;
+  return v <= static_cast<uint8_t>(SetupRequest::NETWORK) ? static_cast<SetupRequest>(v) : SetupRequest::NONE;
 }

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "../main/button.h"
+#include "../main/form.h"
 #include "../main/protocol.h"
 #include "../main/text.h"
 using namespace odelic::protocol;
@@ -32,5 +33,32 @@ int main() {
   assert(button::on_release(100) == Gesture::NONE && button::on_release(3000) == Gesture::HOTSPOT);
   assert(button::on_release(9000) == Gesture::NONE && button::on_release(12000) == Gesture::FORGET_WIFI);
   assert(button::on_release(17000) == Gesture::NONE);
+  AppConfig current{};
+  form::Fields in{{"security", "1"},           {"ssid", "home"},  {"pass", "password1"},
+                  {"lighting_id", "00010007"}, {"name3", "Desk"}, {"mac3", "ec:c5:7f:01:02:03"}};
+  form::Result r = form::apply(in, current);
+  assert(r.error.empty() && r.config.fixtures[0].used && !r.config.fixtures[1].used);
+  assert(r.config.fixtures[0].kelvin_warm == 2700 && text::odelic_address(r.config.fixtures[0].addr));
+  // blank password keeps the saved one only for the same network
+  AppConfig saved = r.config;
+  saved.fixtures[0].endpoint_id = 7;
+  in["pass"] = "";
+  r = form::apply(in, saved);
+  assert(r.error.empty() && !strcmp(r.config.wifi_pass, "password1") && r.config.fixtures[0].endpoint_id == 7);
+  in["ssid"] = "other";
+  assert(!form::apply(in, saved).error.empty());
+  in = {{"security", "2"}, {"ssid", "corp"}, {"user", "me"}, {"pass", "x"}, {"ca", "junk"}};
+  assert(!form::apply(in, saved).error.empty());
+  in["ca"] = "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----";
+  r = form::apply(in, saved);
+  assert(r.error.empty() && r.ca_action == form::CaAction::REPLACE);
+  in = {{"security", "1"}, {"ssid", ""}};
+  r = form::apply(in, saved);
+  assert(r.error.empty() && !r.config.wifi_ssid[0] && !r.config.wifi_pass[0]);
+  in = {{"security", "0"}, {"ssid", "open"}, {"name0", "x"}};
+  assert(!form::apply(in, saved).error.empty());
+  in = {{"security", "0"}, {"ssid", "open"}, {"mac0", "EC:C5:7F:01:02:03"}, {"mac1", "ec:c5:7f:01:02:03"}};
+  assert(!form::apply(in, saved).error.empty());
+  assert(text::json_string("a\"b\\\n") == "\"a\\\"b\\\\?\"");
   puts("all host tests passed");
 }

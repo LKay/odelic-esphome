@@ -18,7 +18,11 @@ static void forget_wifi() {
   AppConfig next = g_config;
   memset(next.wifi_ssid, 0, sizeof(next.wifi_ssid));
   memset(next.wifi_pass, 0, sizeof(next.wifi_pass));
+  memset(next.wifi_user, 0, sizeof(next.wifi_user));
+  memset(next.wifi_identity, 0, sizeof(next.wifi_identity));
+  next.wifi_security = WifiSecurity::OPEN;
   ESP_ERROR_CHECK(config_save(next));
+  ESP_ERROR_CHECK(config_save_ca(""));
 }
 
 // Works in setup mode and normal operation. See button.h for the timings. Holding BOOT during reset
@@ -61,7 +65,7 @@ static void button_task(void *) {
         continue;
       if (gesture == button::Gesture::FORGET_WIFI)
         forget_wifi();
-      config_request_hotspot();
+      config_request_setup(SetupRequest::HOTSPOT);
       esp_restart();
     }
   }
@@ -76,9 +80,9 @@ extern "C" void app_main() {
   ESP_ERROR_CHECK(err);
   config_load();
   ESP_ERROR_CHECK(xTaskCreate(button_task, "button", 4096, nullptr, 3, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-  const bool hotspot = config_take_hotspot_request();
-  if (hotspot || !config_complete())
-    wifi_setup_run(hotspot);
+  const SetupRequest request = config_take_setup_request();
+  if (request != SetupRequest::NONE || !config_complete())
+    wifi_setup_run(request == SetupRequest::HOTSPOT);
   matter_bridge_run();
 #if CONFIG_ODELIC_RUNTIME_WIFI
   wifi_runtime_start();

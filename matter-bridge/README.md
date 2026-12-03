@@ -2,7 +2,7 @@
 
 Separate ESP-IDF project; it does not use or change the ESPHome components in this repository.
 
-Exposes up to 4 Odelic Bluetooth fixtures as Matter colour temperature lights (a Matter bridge).
+Exposes up to 10 Odelic Bluetooth fixtures as Matter colour temperature lights (a Matter bridge).
 
 **Status: first draft. Only the pure logic has host tests. The firmware has not been compiled or run on hardware.**
 
@@ -42,6 +42,19 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 
 Saving always restarts the device. Leaving Wi-Fi blank disables the web page in normal mode.
 
+## Web page
+- **Matter pairing** (normal mode): QR code and manual code, and a button that opens a pairing window for another hub.
+- **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
+  server is not verified, so a fake access point could capture the credentials.
+- **Odelic lights**: lighting ID and up to 10 fixtures (name and MAC).
+- **Scan** (setup mode only): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
+  A MAC can always be typed by hand. A light that is connected to
+  something else (this bridge, ESPHome, the phone app) may not advertise.
+- Matter has no list of networks to join: the hub adds the device using the pairing code and gives it the Thread
+  network credentials.
+
+The page is plain HTTP. Anything entered, including Wi-Fi passwords, is readable by others on an untrusted network.
+
 ## BOOT button (press after the device has started)
 | Hold | Result |
 |---|---|
@@ -72,7 +85,8 @@ Close the ConnectedLighting app and stop the ESPHome bridge: a fixture may accep
   (router is unstable), which is why this build is an end device. The radio is still shared.
 - After a reboot of a paired device, the log must not keep saying "waiting for the BLE host started by Matter".
   If it does, Matter did not start NimBLE and the firmware must initialise it.
-- Free heap with all fixtures connected. Start with one.
+- Free heap with fixtures connected. Ten is the configured ceiling, not a tested number: add them one at a time.
+- Enterprise Wi-Fi, the scan and the pairing page.
 - Reconnection while Thread is active (connection setup relies on BLE scanning, the weak coexistence case).
 - If a fixture never connects, try the "Random" address type.
 

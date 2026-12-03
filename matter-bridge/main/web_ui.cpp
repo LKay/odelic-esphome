@@ -8,7 +8,11 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <qrcode.h>
+#include "ble_scan.h"
 #include "config.h"
+#include "form.h"
+#include "matter_bridge.h"
 #include "text.h"
 
 static constexpr uint64_t RESTART_DELAY_US = 1500000;  // lets the browser receive the reply
@@ -23,52 +27,54 @@ static void schedule_restart() {
   ESP_ERROR_CHECK(esp_timer_start_once(timer, RESTART_DELAY_US));
 }
 
-static std::string input(const std::string &label, const std::string &name, const std::string &value,
-                         const char *type = "text", const char *extra = "") {
-  return "<label>" + label + "<input type=\"" + type + "\" name=\"" + name + "\" value=\"" + text::html_escape(value) +
-         "\" " + extra + "></label>";
+static constexpr size_t MAX_BODY = 16384;  // ten fixtures plus a URL-encoded CA certificate
+static constexpr int QR_QUIET_ZONE = 4;    // modules of white border required around a QR code
+
+static void append_qr_svg(esp_qrcode_handle_t qr, void *out) {
+  const int size = esp_qrcode_get_size(qr), full = size + 2 * QR_QUIET_ZONE;
+  std::string &svg = *static_cast<std::string *>(out);
+  svg +=
+      "<svg viewBox=\"0 0 " + std::to_string(full) + " " + std::to_string(full) +
+      "\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path fill=\"#000\" d=\"";
+  for (int y = 0; y < size; y++)
+    for (int x = 0; x < size; x++)
+      if (esp_qrcode_get_module(qr, x, y))
+        svg += "M" + std::to_string(x + QR_QUIET_ZONE) + " " + std::to_string(y + QR_QUIET_ZONE) + "h1v1h-1z";
+  svg += "\"/></svg>";
 }
 
-static std::string page(const std::string &message) {
-  std::string p =
-      "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">"
-      "<title>Odelic Matter setup</title><style>body{font:16px system-ui;max-width:32rem;margin:auto;padding:1rem}"
-      "label{display:block;margin:.5rem 0}input,select,button{display:block;width:100%;box-sizing:border-box;"
-      "font:inherit;padding:.5rem}fieldset{margin:1rem 0}</style></head><body><h1>Odelic Matter setup</h1>";
-  if (!message.empty())
-    p += "<p><strong>" + text::html_escape(message) + "</strong></p>";
-  p += "<form method=\"post\" action=\"/save\" autocomplete=\"off\">";
-  p += input("Setup code (printed on the serial console)", "code", "", "password", "required");
-  p += input(g_config.lighting_id[0] ? "Lighting ID (saved; blank keeps it)" : "Lighting ID (8 digits)", "lighting_id",
-             "", "password", "inputmode=\"numeric\" maxlength=\"8\"");
-  p += "<fieldset><legend>Wi-Fi (serves this page on your network)</legend>";
-  p += input("Network name", "ssid", g_config.wifi_ssid, "text", "maxlength=\"32\"");
-  p += input("Password (blank keeps saved)", "pass", "", "password", "maxlength=\"64\"");
-  p += "</fieldset>";
-  for (size_t i = 0; i < MAX_FIXTURES; i++) {
-    const FixtureConfig &f = g_config.fixtures[i];
-    const std::string n = std::to_string(i);
-    p += "<fieldset><legend>Fixture " + std::to_string(i + 1) + "</legend>";
-    p += input("Name", "name" + n, f.used ? f.name : "", "text", "maxlength=\"24\"");
-    p += input("Bluetooth MAC (blank removes)", "mac" + n, f.used ? text::format_mac(f.addr) : "", "text",
-               "placeholder=\"AA:BB:CC:DD:EE:FF\" maxlength=\"17\"");
-    p += "<label>Address type<select name=\"type" + n + "\"><option value=\"0\">Public</option><option value=\"1\"" +
-         (f.used && f.addr_random ? " selected" : "") + ">Random</option></select></label>";
-    p += input("Unit", "unit" + n, std::to_string(f.used ? f.unit : 0), "number", "min=\"0\" max=\"255\"");
-    p += input("Warmest colour (K)", "warm" + n, std::to_string(f.used ? f.kelvin_warm : 2700), "number");
-    p += input("Coolest colour (K)", "cool" + n, std::to_string(f.used ? f.kelvin_cool : 6500), "number");
-    p += "</fieldset>";
+static std::string pairing_html() {
+  const MatterStatus status = matter_bridge_status();
+  std::string p = "<p>Paired with " + std::to_string(status.fabrics) + " hub(s). Pairing window " +
+                  (status.window_open ? "open." : "closed: open it before scanning.") + "</p>";
+  if (!status.qr_payload.empty()) {
+    esp_qrcode_config_t qr = {};
+    qr.display_func_with_cb = append_qr_svg;
+    qr.max_qrcode_version = 10;
+    qr.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
+    qr.user_data = &p;
+    if (esp_qrcode_generate(&qr, status.qr_payload.c_str()) != ESP_OK)
+      p += "<p>QR code could not be drawn.</p>";
+    p += "<p class=\"code\">" + text::html_escape(status.manual_code) + "</p><p>" +
+         text::html_escape(status.qr_payload) + "</p>";
   }
-  p += "<button>Save and restart</button></form></body></html>";
   return p;
 }
 
-static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message) {
-  const std::string body = page(message);
+static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message,
+                           const std::string &pairing = "") {
+  form::PageState state{matter_bridge_status().running, !config_load_ca().empty(), message, pairing};
+  const std::string body = form::page(g_config, state);
   httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, body.c_str(), body.size());
+}
+
+static esp_err_t send_text(httpd_req_t *req, const char *status, const char *message) {
+  httpd_resp_set_status(req, status);
+  httpd_resp_set_type(req, "text/plain");
+  return httpd_resp_sendstr(req, message);
 }
 
 static esp_err_t get_handler(httpd_req_t *req) {
@@ -76,87 +82,92 @@ static esp_err_t get_handler(httpd_req_t *req) {
   return send_page(req, "200 OK", "");
 }
 
-// Validates into a copy so a rejected form changes nothing. Returns an error text or "".
-static std::string apply_form(std::map<std::string, std::string> &form) {
-  AppConfig next = g_config;
-  const std::string id = form["lighting_id"];
-  if (!id.empty()) {
-    if (!text::valid_lighting_id(id))
-      return "Lighting ID must be 8 digits";
-    memcpy(next.lighting_id, id.c_str(), 9);
-  }
-  const std::string ssid = form["ssid"], pass = form["pass"];
-  if (ssid.size() > 32 || pass.size() > 64)
-    return "Wi-Fi name or password is too long";
-  if (ssid != next.wifi_ssid)
-    memset(next.wifi_pass, 0, sizeof(next.wifi_pass));
-  memset(next.wifi_ssid, 0, sizeof(next.wifi_ssid));
-  memcpy(next.wifi_ssid, ssid.data(), ssid.size());
-  if (!pass.empty()) {
-    memset(next.wifi_pass, 0, sizeof(next.wifi_pass));
-    memcpy(next.wifi_pass, pass.data(), pass.size());
-  }
-  for (size_t i = 0; i < MAX_FIXTURES; i++) {
-    FixtureConfig &f = next.fixtures[i];
-    memset(&f, 0, sizeof(f));
-    const std::string n = std::to_string(i), mac = form["mac" + n];
-    if (mac.empty())
-      continue;
-    const std::string where = "Fixture " + std::to_string(i + 1) + ": ";
-    long unit, warm, cool;
-    if (!text::parse_mac(mac, f.addr))
-      return where + "invalid MAC address";
-    if (!text::parse_number(form["unit" + n], 0, 255, unit))
-      return where + "unit must be 0-255";
-    if (!text::parse_number(form["warm" + n], 1000, 20000, warm) ||
-        !text::parse_number(form["cool" + n], 1000, 20000, cool) || warm >= cool)
-      return where + "check the colour range";
-    const std::string name = form["name" + n].empty() ? "Odelic " + std::to_string(i + 1) : form["name" + n];
-    if (name.size() > 24)
-      return where + "name is too long (24 bytes)";
-    for (size_t j = 0; j < i; j++)
-      if (next.fixtures[j].used && !memcmp(next.fixtures[j].addr, f.addr, 6))
-        return where + "duplicate MAC address";
-    memcpy(f.name, name.data(), name.size());
-    f.used = true;
-    f.addr_random = form["type" + n] == "1";
-    f.unit = unit;
-    f.kelvin_warm = warm;
-    f.kelvin_cool = cool;
-    // Keep the Matter endpoint when the same fixture stays configured, even if it moves rows.
-    for (const auto &old : g_config.fixtures)
-      if (old.used && !memcmp(old.addr, f.addr, 6))
-        f.endpoint_id = old.endpoint_id;
-  }
-  // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
-  if (config_save(next) != ESP_OK)
-    return "Could not write to flash";
-  return "";
-}
-
-static esp_err_t save_handler(httpd_req_t *req) {
+// Reads a URL-encoded body and checks the setup code. On false a reply has already been sent.
+static bool read_form(httpd_req_t *req, form::Fields &fields) {
   s_last_activity = esp_timer_get_time();
-  if (req->content_len == 0 || req->content_len > 4096)
-    return send_page(req, "400 Bad Request", "Invalid form size");
+  if (req->content_len == 0 || req->content_len > MAX_BODY) {
+    send_text(req, "400 Bad Request", "Invalid form size");
+    return false;
+  }
   std::string body(req->content_len, '\0');
   size_t got = 0;
   while (got < body.size()) {
     const int n = httpd_req_recv(req, &body[got], body.size() - got);
     if (n <= 0)
-      return ESP_FAIL;
+      return false;
     got += n;
   }
-  auto form = text::parse_form(body);
-  if (form["code"] != g_config.setup_code) {
+  fields = text::parse_form(body);
+  if (fields["code"] != g_config.setup_code) {
     vTaskDelay(pdMS_TO_TICKS(1000));  // slow down guessing
-    return send_page(req, "403 Forbidden", "Wrong setup code");
+    send_text(req, "403 Forbidden", "Wrong setup code");
+    return false;
   }
-  const std::string error = apply_form(form);
-  if (!error.empty())
-    return send_page(req, "400 Bad Request", error);
-  const esp_err_t result = send_page(req, "200 OK", "Saved. Restarting.");
+  return true;
+}
+
+static esp_err_t save_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  const form::Result result = form::apply(fields, g_config);
+  if (!result.error.empty())
+    return send_page(req, "400 Bad Request", result.error);
+  // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
+  esp_err_t err = ESP_OK;
+  if (result.ca_action == form::CaAction::REPLACE)
+    err = config_save_ca(result.ca);
+  else if (result.ca_action == form::CaAction::REMOVE)
+    err = config_save_ca("");
+  if (err == ESP_OK)
+    err = config_save(result.config);
+  if (err != ESP_OK)
+    return send_page(req, "500 Internal Server Error", "Could not write to flash");
+  const esp_err_t sent = send_text(req, "200 OK", "Saved. Restarting.");
   schedule_restart();
-  return result;
+  return sent;
+}
+
+static esp_err_t pair_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  std::string message;
+  if (fields["action"] == "open" && !matter_bridge_open_pairing_window())
+    message = "Could not open the pairing window";
+  return send_page(req, "200 OK", message, pairing_html());
+}
+
+static esp_err_t scan_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  if (matter_bridge_status().running)
+    return send_text(req, "409 Conflict", "Scanning needs setup mode");
+  if (fields["start"] == "1" && !ble_scan_start())
+    return send_text(req, "500 Internal Server Error", "Bluetooth scan could not start");
+  const std::string json = ble_scan_json();
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, json.c_str(), json.size());
+}
+
+static esp_err_t setup_mode_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  config_request_setup(SetupRequest::NETWORK);
+  const esp_err_t sent = send_text(req, "200 OK", "Restarting in setup mode. Reload this address shortly.");
+  schedule_restart();
+  return sent;
+}
+
+static void route(httpd_handle_t server, const char *uri, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *)) {
+  httpd_uri_t entry = {};
+  entry.uri = uri;
+  entry.method = method;
+  entry.handler = handler;
+  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &entry));
 }
 
 void web_ui_start() {
@@ -166,16 +177,11 @@ void web_ui_start() {
   http.max_open_sockets = 3;  // keep RAM for Matter
   http.lru_purge_enable = true;
   ESP_ERROR_CHECK(httpd_start(&server, &http));
-  httpd_uri_t get = {};
-  get.uri = "/";
-  get.method = HTTP_GET;
-  get.handler = get_handler;
-  httpd_uri_t save = {};
-  save.uri = "/save";
-  save.method = HTTP_POST;
-  save.handler = save_handler;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &get));
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &save));
+  route(server, "/", HTTP_GET, get_handler);
+  route(server, "/save", HTTP_POST, save_handler);
+  route(server, "/pair", HTTP_POST, pair_handler);
+  route(server, "/scan", HTTP_POST, scan_handler);
+  route(server, "/setup-mode", HTTP_POST, setup_mode_handler);
   s_last_activity = esp_timer_get_time();
 }
 
