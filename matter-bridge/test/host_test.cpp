@@ -88,5 +88,8 @@ int main() {
   assert(form::code_text("34970112332", "MT:X").find("3497-011-2332") != std::string::npos);
   assert(form::page(saved, {true, false, "", ""}).find("value=\"00010007\"") != std::string::npos);
   assert(form::page(saved, {false, false, "", ""}).find("value=\"00010007\"") != std::string::npos);
+  const std::string shown = form::page(saved, {true, false, "", ""});
+  assert(shown.find("type=\"password\" name=\"pass\" value=\"password1\"") != std::string::npos);
+  assert(shown.find("type=\"password\" name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
   puts("all host tests passed");
 }

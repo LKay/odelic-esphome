@@ -47,7 +47,7 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
   pairing window for another hub.
 - **Wi-Fi**: open, WPA2/WPA3 personal, or enterprise PEAP / TTLS-MSCHAPv2. Without a CA certificate the enterprise
   server is not verified, so a fake access point could capture the credentials.
-- **Odelic lights**: lighting ID (shown in clear to anyone who can open the page), one colour temperature range for all fixtures, and up to 10 fixtures (name and
+- **Odelic lights**: lighting ID, one colour temperature range for all fixtures, and up to 10 fixtures (name and
   MAC).
 - **Add or remove fixtures** in either mode, then save; the device restarts and updates the Matter endpoints.
 - **Scan** (runs in setup mode; the button in normal mode restarts into it first): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
@@ -69,8 +69,9 @@ It runs the firmware's page and form checks. The scan results are made up, nothi
 pairing code is a sample and no QR is drawn. After editing `main/form.h`, restart the script.
 
 **The page asks for no password.** Anyone on your network (or on the hotspot) who can reach it can change settings,
-see the pairing code and allow pairing, and so add their own hub. Posts from other websites are rejected; open the
-page by IP address or `odelic-XXXX`.
+see the pairing code and allow pairing, and so add their own hub. The saved Wi-Fi password and lighting ID are sent
+to the page: they are masked on screen with a Show button, but anyone who can open it can read them. Posts from other
+websites are rejected; open the page by IP address or `odelic-XXXX`.
 
 **Allow pairing for 15 minutes** opens Matter's commissioning window. A device accepts a new hub only while it is
 open: automatically on first boot, afterwards only on request. Use it to add another hub or when the first attempt

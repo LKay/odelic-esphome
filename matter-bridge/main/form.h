@@ -134,6 +134,12 @@ inline std::string input(const std::string &label, const std::string &name, cons
   return "<label>" + label + "<input type=\"" + type + "\" name=\"" + name + "\" value=\"" + text::html_escape(value) +
          "\" " + extra + "></label>";
 }
+// Masked, with a button that reveals it. new-password stops the browser from filling in some other saved login.
+inline std::string secret(const std::string &label, const std::string &name, const std::string &value,
+                          const char *extra) {
+  return input(label, name, value, "password", (std::string("autocomplete=\"new-password\" ") + extra).c_str()) +
+         "<button type=\"button\" class=\"reveal\" data-for=\"" + name + "\">Show</button>";
+}
 inline std::string option(int value, int selected, const char *label) {
   return "<option value=\"" + std::to_string(value) + "\"" + (value == selected ? " selected" : "") + ">" + label +
          "</option>";
@@ -166,6 +172,11 @@ function wifiFields() {
   $('#pw').hidden = v == 0;
   $('#ent').hidden = v < 2;
 }
+for (const b of document.querySelectorAll('.reveal')) b.onclick = () => {
+  const field = $('[name=' + b.dataset.for + ']'), show = field.type == 'password';
+  field.type = show ? 'text' : 'password';
+  b.textContent = show ? 'Hide' : 'Show';
+};
 $('[name=security]').onchange = wifiFields;
 wifiFields();
 let devices = [], scanned = false;
@@ -311,12 +322,11 @@ inline std::string page(const AppConfig &c, const PageState &state) {
       "<label>CA certificate, PEM (recommended; blank keeps saved)<textarea name=\"ca\" rows=\"4\"></textarea></label>";
   if (state.has_ca)
     p += "<label><input type=\"checkbox\" name=\"ca_remove\" value=\"1\"> Remove the saved certificate</label>";
-  p += "</div><div id=\"pw\">" + input("Password (blank keeps saved)", "pass", "", "password", "maxlength=\"64\"") +
-       "</div>";
+  p += "</div><div id=\"pw\">" + secret("Password", "pass", c.wifi_pass, "maxlength=\"64\"") + "</div>";
 
   p += "<h2>Odelic lights</h2>";
-  // Shown on purpose, so it can be checked and copied; the page has no password.
-  p += input("Lighting ID (8 digits)", "lighting_id", c.lighting_id, "text", "inputmode=\"numeric\" maxlength=\"8\"");
+  // Saved secrets are sent to the page on purpose, so they can be checked; the page has no password.
+  p += secret("Lighting ID (8 digits)", "lighting_id", c.lighting_id, "inputmode=\"numeric\" maxlength=\"8\"");
   p += input("Warmest colour (K), all fixtures", "warm", std::to_string(c.kelvin_warm), "number");
   p += input("Coolest colour (K), all fixtures", "cool", std::to_string(c.kelvin_cool), "number");
   p += "<div id=\"fixtures\" data-max=\"" + std::to_string(MAX_FIXTURES) + "\">";
