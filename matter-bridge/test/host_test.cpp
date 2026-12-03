@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include "../main/button.h"
 #include "../main/protocol.h"
 #include "../main/text.h"
 using namespace odelic::protocol;
@@ -27,5 +28,9 @@ int main() {
   long n;
   assert(text::parse_number("255", 0, 255, n) && !text::parse_number("256", 0, 255, n) &&
          !text::parse_number("-1", 0, 255, n));
+  using button::Gesture;
+  assert(button::on_release(100) == Gesture::NONE && button::on_release(3000) == Gesture::HOTSPOT);
+  assert(button::on_release(9000) == Gesture::NONE && button::on_release(12000) == Gesture::FORGET_WIFI);
+  assert(button::on_release(17000) == Gesture::NONE);
   puts("all host tests passed");
 }

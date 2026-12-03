@@ -1,27 +1,27 @@
-#include "setup_portal.h"
+// Configuration page, used both in setup mode and while the bridge is running.
+#include "web_ui.h"
+#include <atomic>
 #include <cstring>
 #include <string>
-#include <esp_event.h>
 #include <esp_http_server.h>
-#include <esp_log.h>
-#include <esp_mac.h>
-#include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_timer.h>
-#include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/event_groups.h>
 #include <freertos/task.h>
 #include "config.h"
 #include "text.h"
 
-static const char *TAG = "setup";
-static constexpr int64_t IDLE_TIMEOUT_US = 10LL * 60 * 1000000;
-static EventGroupHandle_t s_events;
-static constexpr EventBits_t GOT_IP = 1;
-static volatile int64_t s_last_activity;
-static volatile bool s_reboot;
-static volatile bool s_sta_retry;
+static constexpr uint64_t RESTART_DELAY_US = 1500000;  // lets the browser receive the reply
+static std::atomic<int64_t> s_last_activity{0};
+
+static void schedule_restart() {
+  esp_timer_create_args_t args = {};
+  args.callback = [](void *) { esp_restart(); };
+  args.name = "restart";
+  esp_timer_handle_t timer;
+  ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+  ESP_ERROR_CHECK(esp_timer_start_once(timer, RESTART_DELAY_US));
+}
 
 static std::string input(const std::string &label, const std::string &name, const std::string &value,
                          const char *type = "text", const char *extra = "") {
@@ -41,7 +41,7 @@ static std::string page(const std::string &message) {
   p += input("Setup code (printed on the serial console)", "code", "", "password", "required");
   p += input(g_config.lighting_id[0] ? "Lighting ID (saved; blank keeps it)" : "Lighting ID (8 digits)", "lighting_id",
              "", "password", "inputmode=\"numeric\" maxlength=\"8\"");
-  p += "<fieldset><legend>Wi-Fi for this setup page (optional)</legend>";
+  p += "<fieldset><legend>Wi-Fi (serves this page on your network)</legend>";
   p += input("Network name", "ssid", g_config.wifi_ssid, "text", "maxlength=\"32\"");
   p += input("Password (blank keeps saved)", "pass", "", "password", "maxlength=\"64\"");
   p += "</fieldset>";
@@ -85,8 +85,6 @@ static std::string apply_form(std::map<std::string, std::string> &form) {
       return "Lighting ID must be 8 digits";
     memcpy(next.lighting_id, id.c_str(), 9);
   }
-  if (!next.lighting_id[0])
-    return "Lighting ID is required";
   const std::string ssid = form["ssid"], pass = form["pass"];
   if (ssid.size() > 32 || pass.size() > 64)
     return "Wi-Fi name or password is too long";
@@ -98,7 +96,6 @@ static std::string apply_form(std::map<std::string, std::string> &form) {
     memset(next.wifi_pass, 0, sizeof(next.wifi_pass));
     memcpy(next.wifi_pass, pass.data(), pass.size());
   }
-  size_t count = 0;
   for (size_t i = 0; i < MAX_FIXTURES; i++) {
     FixtureConfig &f = next.fixtures[i];
     memset(&f, 0, sizeof(f));
@@ -130,16 +127,10 @@ static std::string apply_form(std::map<std::string, std::string> &form) {
     for (const auto &old : g_config.fixtures)
       if (old.used && !memcmp(old.addr, f.addr, 6))
         f.endpoint_id = old.endpoint_id;
-    count++;
   }
-  if (!count)
-    return "Add at least one fixture";
-  const AppConfig previous = g_config;
-  g_config = next;
-  if (config_save() != ESP_OK) {
-    g_config = previous;
+  // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
+  if (config_save(next) != ESP_OK)
     return "Could not write to flash";
-  }
   return "";
 }
 
@@ -163,72 +154,17 @@ static esp_err_t save_handler(httpd_req_t *req) {
   const std::string error = apply_form(form);
   if (!error.empty())
     return send_page(req, "400 Bad Request", error);
-  const esp_err_t result = send_page(req, "200 OK", "Saved. Restarting into Matter mode.");
-  s_reboot = true;
+  const esp_err_t result = send_page(req, "200 OK", "Saved. Restarting.");
+  schedule_restart();
   return result;
 }
 
-static void wifi_event(void *, esp_event_base_t base, int32_t id, void *data) {
-  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && s_sta_retry) {
-    esp_wifi_connect();
-  } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-    auto *event = static_cast<ip_event_got_ip_t *>(data);
-    ESP_LOGW(TAG, "Open http://" IPSTR "/", IP2STR(&event->ip_info.ip));
-    xEventGroupSetBits(s_events, GOT_IP);
-  }
-}
-
-static bool start_station() {
-  esp_netif_create_default_wifi_sta();
-  wifi_config_t cfg = {};
-  memcpy(cfg.sta.ssid, g_config.wifi_ssid, strnlen(g_config.wifi_ssid, 32));
-  memcpy(cfg.sta.password, g_config.wifi_pass, strnlen(g_config.wifi_pass, 64));
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-  ESP_ERROR_CHECK(esp_wifi_start());
-  s_sta_retry = true;
-  esp_wifi_connect();
-  if (xEventGroupWaitBits(s_events, GOT_IP, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000)) & GOT_IP)
-    return true;
-  s_sta_retry = false;
-  esp_wifi_stop();
-  return false;
-}
-
-static void start_access_point() {
-  esp_netif_create_default_wifi_ap();
-  uint8_t mac[6];
-  ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
-  wifi_config_t cfg = {};
-  const int len =
-      snprintf(reinterpret_cast<char *>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "odelic-setup-%02X%02X", mac[4], mac[5]);
-  cfg.ap.ssid_len = len;
-  memcpy(cfg.ap.password, g_config.setup_code, strlen(g_config.setup_code));
-  cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
-  cfg.ap.max_connection = 2;
-  cfg.ap.channel = 1;
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
-  ESP_ERROR_CHECK(esp_wifi_start());
-  ESP_LOGW(TAG, "Join Wi-Fi \"%s\" and open http://192.168.4.1/", cfg.ap.ssid);
-}
-
-void setup_portal_run() {
-  s_events = xEventGroupCreate();
-  ESP_ERROR_CHECK(esp_netif_init());
-  ESP_ERROR_CHECK(esp_event_loop_create_default());
-  wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-  ESP_ERROR_CHECK(esp_wifi_init(&init));
-  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, nullptr));
-  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr));
-  ESP_LOGW(TAG, "SETUP MODE. Setup code / access point password: %s", g_config.setup_code);
-  if (!g_config.wifi_ssid[0] || !start_station())
-    start_access_point();
-
+void web_ui_start() {
   httpd_handle_t server = nullptr;
   httpd_config_t http = HTTPD_DEFAULT_CONFIG();
   http.stack_size = 8192;
+  http.max_open_sockets = 3;  // keep RAM for Matter
+  http.lru_purge_enable = true;
   ESP_ERROR_CHECK(httpd_start(&server, &http));
   httpd_uri_t get = {};
   get.uri = "/";
@@ -240,13 +176,7 @@ void setup_portal_run() {
   save.handler = save_handler;
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &get));
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &save));
-
   s_last_activity = esp_timer_get_time();
-  while (true) {
-    vTaskDelay(pdMS_TO_TICKS(500));
-    if (s_reboot || (config_complete() && esp_timer_get_time() - s_last_activity > IDLE_TIMEOUT_US)) {
-      vTaskDelay(pdMS_TO_TICKS(1500));
-      esp_restart();
-    }
-  }
 }
+
+int64_t web_ui_idle_us() { return esp_timer_get_time() - s_last_activity; }

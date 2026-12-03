@@ -18,7 +18,10 @@ void config_load() {
     g_config.version = CONFIG_VERSION;
   }
   nvs_close(h);
-  if (!g_config.setup_code[0]) {
+  const size_t fixed = strlen(CONFIG_ODELIC_SETUP_PASSWORD);
+  if (fixed >= 8 && fixed < sizeof(g_config.setup_code)) {
+    strcpy(g_config.setup_code, CONFIG_ODELIC_SETUP_PASSWORD);
+  } else if (!g_config.setup_code[0]) {
     static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
     // Called before the radios start, so mix in the bootloader RNG source explicitly.
     uint8_t random[10];
@@ -31,12 +34,14 @@ void config_load() {
   }
 }
 
-esp_err_t config_save() {
+esp_err_t config_save() { return config_save(g_config); }
+
+esp_err_t config_save(const AppConfig &config) {
   nvs_handle_t h;
   esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
   if (err != ESP_OK)
     return err;
-  err = nvs_set_blob(h, "config", &g_config, sizeof(g_config));
+  err = nvs_set_blob(h, "config", &config, sizeof(config));
   if (err == ESP_OK)
     err = nvs_commit(h);
   nvs_close(h);
@@ -52,23 +57,23 @@ bool config_complete() {
   return false;
 }
 
-void config_request_setup() {
+void config_request_hotspot() {
   nvs_handle_t h;
   if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
     return;
-  nvs_set_u8(h, "setup", 1);
+  nvs_set_u8(h, "hotspot", 1);
   nvs_commit(h);
   nvs_close(h);
 }
 
-bool config_take_setup_request() {
+bool config_take_hotspot_request() {
   nvs_handle_t h;
   if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK)
     return false;
   uint8_t v = 0;
-  nvs_get_u8(h, "setup", &v);
+  nvs_get_u8(h, "hotspot", &v);
   if (v) {
-    nvs_erase_key(h, "setup");
+    nvs_erase_key(h, "hotspot");
     nvs_commit(h);
   }
   nvs_close(h);

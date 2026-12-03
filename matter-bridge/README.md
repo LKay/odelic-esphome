@@ -1,5 +1,7 @@
 # Odelic Matter-over-Thread bridge (ESP32-C5)
 
+Separate ESP-IDF project; it does not use or change the ESPHome components in this repository.
+
 Exposes up to 4 Odelic Bluetooth fixtures as Matter colour temperature lights (a Matter bridge).
 
 **Status: first draft. Only the pure logic has host tests. The firmware has not been compiled or run on hardware.**
@@ -14,23 +16,45 @@ Needs ESP-IDF v6.0.2 (recommended by esp-matter) and esp-matter at the commit th
     git submodule update --init --depth 1
     ./connectedhomeip/connectedhomeip/scripts/checkout_submodules.py --platform esp32 darwin --shallow   # use linux on Linux
     ./install.sh && . ./export.sh && cd ..
-    cd odelic-matter
+    git clone -b feature/matter-thread-bridge https://github.com/LKay/odelic-esphome.git
+    cd odelic-esphome/matter-bridge
     idf.py set-target esp32c5
     idf.py build flash monitor
 
 Assumes 4 MB flash or more. The BOOT button defaults to GPIO28; change it in menuconfig > Odelic bridge.
 On boards that log over native USB, set the console to USB Serial/JTAG in menuconfig.
 
-## Setup
-1. On first boot (or with incomplete config) the device enters setup mode and prints a setup code.
-2. Join `odelic-setup-XXXX` with that code as password, open http://192.168.4.1/.
-3. Enter the code, 8-digit lighting ID (from the ConnectedLighting app), fixture MACs, and optionally your Wi-Fi.
-4. The device restarts into Matter mode. With Wi-Fi saved, later setup sessions join your network (IP is printed);
-   if that fails, the access point comes back.
+## Modes
+| Mode | When | Radios |
+|---|---|---|
+| Setup hotspot | after first flash, or requested with the button | Wi-Fi access point only |
+| Setup on your network | network saved, lighting ID or fixtures still missing | Wi-Fi station only |
+| Normal | configuration complete | Matter over Thread + BLE + Wi-Fi station with the web page |
 
-BOOT button while running: hold 3-10 s then release for setup mode; hold 15 s for Matter factory reset
-(fixture config is kept). Setup mode returns to Matter after 10 idle minutes.
-Setup is plain HTTP and NVS is not encrypted, so run it on a trusted network.
+## First setup
+1. After flashing, join the hotspot `odelic-setup-XXXX`. Its password is the setup code printed on the serial
+   console (or set a fixed one in menuconfig > Odelic bridge).
+2. Open http://192.168.4.1/, enter the code and your Wi-Fi. Fixtures and the 8-digit lighting ID (from the
+   ConnectedLighting app) can be added now or later. The device restarts after saving.
+3. It joins your network and prints the page address (hostname `odelic-XXXX`).
+4. If the network cannot be joined while setup is incomplete, the hotspot returns after 20 seconds. In normal
+   mode it keeps retrying instead; use the button to get the hotspot.
+
+Saving always restarts the device. Leaving Wi-Fi blank disables the web page in normal mode.
+
+## BOOT button (press after the device has started)
+| Hold | Result |
+|---|---|
+| 3-8 s, release | open the setup hotspot, keeping all settings |
+| 10-15 s, release | forget Wi-Fi, open the setup hotspot |
+| 20 s | erase everything, including Matter pairing and Thread credentials |
+
+Other durations do nothing. The serial console says when to release. Holding BOOT while pressing RESET enters the
+ROM downloader, so start holding after the reset. With a complete configuration, an unused setup session returns to
+normal mode after 10 minutes. After erasing everything, remove the old device from your hub; a random setup code
+is regenerated.
+
+The page is plain HTTP, visible to anyone on your network (saving needs the setup code), and NVS is not encrypted.
 
 ## Pairing
 Add OpenThread Border Router and your hub on the same network. Uses Matter test credentials
@@ -41,7 +65,11 @@ Bluetooth connections to fixtures start only after commissioning finishes.
 Close the ConnectedLighting app and stop the ESPHome bridge: a fixture may accept only one connection.
 
 ## Check these first on hardware
-- It builds: Thread MTD with the setup Wi-Fi stack, and binary size.
+- It builds: Thread MTD together with the Wi-Fi stack, and binary size.
+- RAM with Matter, Thread, BLE and Wi-Fi together is the biggest risk. Watch the "free heap" log, also during
+  commissioning. If it runs out, disable "Keep Wi-Fi and the web page running" in menuconfig.
+- Thread reliability with Wi-Fi connected. Espressif rates Wi-Fi station plus Thread end device as stable on the C5
+  (router is unstable), which is why this build is an end device. The radio is still shared.
 - After a reboot of a paired device, the log must not keep saying "waiting for the BLE host started by Matter".
   If it does, Matter did not start NimBLE and the firmware must initialise it.
 - Free heap with all fixtures connected. Start with one.

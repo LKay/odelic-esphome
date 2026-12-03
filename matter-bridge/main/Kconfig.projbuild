@@ -2,4 +2,14 @@ menu "Odelic bridge"
     config ODELIC_BUTTON_GPIO
         int "Setup button GPIO (BOOT button)"
         default 28
+    config ODELIC_SETUP_PASSWORD
+        string "Fixed setup hotspot password (8-32 characters, empty = random per device)"
+        default ""
+        help
+            Also the code required to save the web form. When empty, a random one is generated and
+            printed on the serial console. Do not commit a real password.
+
+    config ODELIC_RUNTIME_WIFI
+        bool "Keep Wi-Fi and the web page running next to Matter over Thread"
+        default y
 endmenu

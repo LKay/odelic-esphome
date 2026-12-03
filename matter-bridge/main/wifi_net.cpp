@@ -1,0 +1,141 @@
+#include "wifi_net.h"
+#include <cstdio>
+#include <cstring>
+#include <esp_event.h>
+#include <esp_heap_caps.h>
+#include <esp_log.h>
+#include <esp_mac.h>
+#include <esp_netif.h>
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/event_groups.h>
+#include <freertos/task.h>
+#include "config.h"
+#include "web_ui.h"
+
+static const char *TAG = "wifi";
+static constexpr int64_t SETUP_IDLE_TIMEOUT_US = 10LL * 60 * 1000000;
+static constexpr uint32_t JOIN_TIMEOUT_MS = 20000;
+// Pause between attempts: continuous scanning would take radio time from Thread and BLE.
+static constexpr uint64_t RETRY_DELAY_US = 10000000;
+static constexpr uint64_t HEAP_LOG_PERIOD_US = 60000000;
+static constexpr EventBits_t GOT_IP = 1;
+
+static EventGroupHandle_t s_events;
+static esp_timer_handle_t s_retry_timer;
+static volatile bool s_reconnect;
+
+static void wifi_event(void *, esp_event_base_t base, int32_t id, void *data) {
+  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && s_reconnect) {
+    esp_timer_stop(s_retry_timer);  // fails harmlessly when it is not running
+    esp_timer_start_once(s_retry_timer, RETRY_DELAY_US);
+  } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    auto *event = static_cast<ip_event_got_ip_t *>(data);
+    ESP_LOGW(TAG, "web page: http://" IPSTR "/", IP2STR(&event->ip_info.ip));
+    xEventGroupSetBits(s_events, GOT_IP);
+  }
+}
+
+// Shared initialisation. Matter may already have created the TCP/IP stack and event loop.
+static void init_driver() {
+  s_events = xEventGroupCreate();
+  ESP_ERROR_CHECK(esp_netif_init());
+  const esp_err_t loop = esp_event_loop_create_default();
+  if (loop != ESP_ERR_INVALID_STATE)
+    ESP_ERROR_CHECK(loop);
+  esp_timer_create_args_t args = {};
+  args.callback = [](void *) {
+    if (s_reconnect)
+      esp_wifi_connect();
+  };
+  args.name = "wifi_retry";
+  ESP_ERROR_CHECK(esp_timer_create(&args, &s_retry_timer));
+  wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+  ESP_ERROR_CHECK(esp_wifi_init(&init));
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, nullptr));
+  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr));
+}
+
+static void device_name(char *out, size_t size, const char *prefix) {
+  uint8_t mac[6];
+  ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
+  snprintf(out, size, "%s-%02X%02X", prefix, mac[4], mac[5]);
+}
+
+// Power saving stays at the default (modem sleep), which sharing the radio with BLE requires.
+static void start_station() {
+  esp_netif_t *netif = esp_netif_create_default_wifi_sta();
+  char hostname[32];
+  device_name(hostname, sizeof(hostname), "odelic");
+  ESP_ERROR_CHECK(esp_netif_set_hostname(netif, hostname));
+  wifi_config_t cfg = {};
+  memcpy(cfg.sta.ssid, g_config.wifi_ssid, strnlen(g_config.wifi_ssid, 32));
+  memcpy(cfg.sta.password, g_config.wifi_pass, strnlen(g_config.wifi_pass, 64));
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  s_reconnect = true;
+  ESP_ERROR_CHECK(esp_wifi_connect());
+}
+
+static void start_hotspot() {
+  esp_netif_create_default_wifi_ap();
+  wifi_config_t cfg = {};
+  device_name(reinterpret_cast<char *>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "odelic-setup");
+  cfg.ap.ssid_len = strlen(reinterpret_cast<char *>(cfg.ap.ssid));
+  memcpy(cfg.ap.password, g_config.setup_code, strnlen(g_config.setup_code, sizeof(cfg.ap.password) - 1));
+  cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
+  cfg.ap.max_connection = 2;
+  cfg.ap.channel = 1;
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  ESP_LOGW(TAG, "join Wi-Fi \"%s\" and open http://192.168.4.1/", cfg.ap.ssid);
+}
+
+void wifi_setup_run(bool force_hotspot) {
+  init_driver();
+  ESP_LOGW(TAG, "SETUP MODE. Setup code / hotspot password: %s", g_config.setup_code);
+  bool joined = false;
+  if (!force_hotspot && g_config.wifi_ssid[0]) {
+    start_station();
+    joined = xEventGroupWaitBits(s_events, GOT_IP, pdFALSE, pdFALSE, pdMS_TO_TICKS(JOIN_TIMEOUT_MS)) & GOT_IP;
+    if (!joined) {
+      s_reconnect = false;
+      esp_timer_stop(s_retry_timer);
+      ESP_ERROR_CHECK(esp_wifi_stop());
+    }
+  }
+  if (!joined)
+    start_hotspot();
+  web_ui_start();
+  while (true) {
+    vTaskDelay(pdMS_TO_TICKS(500));
+    // With a complete configuration, an unused setup session falls back to normal operation.
+    if (config_complete() && web_ui_idle_us() > SETUP_IDLE_TIMEOUT_US)
+      esp_restart();
+  }
+}
+
+void wifi_runtime_start() {
+  if (!g_config.wifi_ssid[0]) {
+    ESP_LOGI(TAG, "no network saved: web page disabled");
+    return;
+  }
+  init_driver();
+  start_station();
+  web_ui_start();
+  // Matter, Thread, BLE and Wi-Fi together are tight on RAM: keep the headroom visible.
+  static esp_timer_handle_t heap_timer;
+  esp_timer_create_args_t args = {};
+  args.callback = [](void *) {
+    ESP_LOGI(TAG, "free heap %u, lowest %u", static_cast<unsigned>(esp_get_free_heap_size()),
+             static_cast<unsigned>(esp_get_minimum_free_heap_size()));
+  };
+  args.name = "heap";
+  ESP_ERROR_CHECK(esp_timer_create(&args, &heap_timer));
+  ESP_ERROR_CHECK(esp_timer_start_periodic(heap_timer, HEAP_LOG_PERIOD_US));
+}

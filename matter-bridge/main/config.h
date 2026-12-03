@@ -21,14 +21,15 @@ struct AppConfig {
   char lighting_id[9];
   char wifi_ssid[33];
   char wifi_pass[65];
-  char setup_code[11];  // setup access point password and web form code
+  char setup_code[33];  // setup hotspot password and web form code
   FixtureConfig fixtures[MAX_FIXTURES];
 };
 
 extern AppConfig g_config;
 
 void config_load();
-esp_err_t config_save();
-bool config_complete();            // lighting ID and at least one fixture
-void config_request_setup();       // next boot enters setup mode
-bool config_take_setup_request();  // reads and clears the request
+esp_err_t config_save();  // saves g_config
+esp_err_t config_save(const AppConfig &config);
+bool config_complete();              // lighting ID and at least one fixture
+void config_request_hotspot();       // next boot opens the setup hotspot
+bool config_take_hotspot_request();  // reads and clears the request
