@@ -32,9 +32,10 @@ On boards that log over native USB, set the console to USB Serial/JTAG in menuco
 | Normal | configuration complete | Matter over Thread + BLE + Wi-Fi station with the web page |
 
 ## First setup
-1. After flashing, join the hotspot `odelic-setup-XXXX`. Its password is the setup code printed on the serial
-   console (or set a fixed one in menuconfig > Odelic bridge).
-2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110), enter the code and your Wi-Fi. Fixtures and the 8-digit lighting ID (from the
+1. After flashing, join the hotspot `odelic-setup-XXXX`. Its Wi-Fi password is `odeliclight`
+   (change it in menuconfig > Odelic bridge). The default is public: anyone in range can join.
+2. Open http://192.168.1.100/ (hotspot gateway 192.168.1.1, clients get .101-.110), enter your Wi-Fi and the setup code
+   printed on the serial console. Fixtures and the 8-digit lighting ID (from the
    ConnectedLighting app) can be added now or later. The device restarts after saving.
 3. It joins your network and prints the page address (hostname `odelic-XXXX`).
 4. If the network cannot be joined while setup is incomplete, the hotspot returns after 20 seconds. In normal
@@ -75,7 +76,7 @@ QR code is not generated. After editing `main/form.h`, restart the script.
 Other durations do nothing. The serial console says when to release. Holding BOOT while pressing RESET enters the
 ROM downloader, so start holding after the reset. With a complete configuration, an unused setup session returns to
 normal mode after 10 minutes. After erasing everything, remove the old device from your hub; a random setup code
-is regenerated.
+is regenerated (the hotspot password stays the same).
 
 The page is plain HTTP, visible to anyone on your network (saving needs the setup code), and NVS is not encrypted.
 

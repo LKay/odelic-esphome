@@ -144,7 +144,9 @@ static void start_hotspot() {
   wifi_config_t cfg = {};
   device_name(reinterpret_cast<char *>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "odelic-setup");
   cfg.ap.ssid_len = strlen(reinterpret_cast<char *>(cfg.ap.ssid));
-  memcpy(cfg.ap.password, g_config.setup_code, strnlen(g_config.setup_code, sizeof(cfg.ap.password) - 1));
+  static_assert(sizeof(CONFIG_ODELIC_HOTSPOT_PASSWORD) > 8 && sizeof(CONFIG_ODELIC_HOTSPOT_PASSWORD) <= 64,
+                "WPA2 needs a hotspot password of 8-63 characters");
+  memcpy(cfg.ap.password, CONFIG_ODELIC_HOTSPOT_PASSWORD, sizeof(CONFIG_ODELIC_HOTSPOT_PASSWORD) - 1);
   cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
   cfg.ap.max_connection = 2;
   cfg.ap.channel = 1;
@@ -156,7 +158,7 @@ static void start_hotspot() {
 
 void wifi_setup_run(bool force_hotspot) {
   init_driver();
-  ESP_LOGW(TAG, "SETUP MODE. Setup code / hotspot password: %s", g_config.setup_code);
+  ESP_LOGW(TAG, "SETUP MODE. Web page setup code: %s", g_config.setup_code);
   bool joined = false;
   if (!force_hotspot && g_config.wifi_ssid[0]) {
     start_station();
