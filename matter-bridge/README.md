@@ -55,6 +55,16 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
 
 The page is plain HTTP. Anything entered, including Wi-Fi passwords, is readable by others on an untrusted network.
 
+## Preview the page without a board
+Needs Python 3 and a C++17 compiler. From `matter-bridge/`:
+
+```
+python3 preview/serve.py                # setup mode, http://localhost:8080
+python3 preview/serve.py --mode normal  # with the Matter pairing buttons
+```
+It runs the firmware's page and form checks. The scan results are made up, nothing is written to disk, and the
+QR code is not generated. After editing `main/form.h`, restart the script.
+
 ## BOOT button (press after the device has started)
 | Hold | Result |
 |---|---|
