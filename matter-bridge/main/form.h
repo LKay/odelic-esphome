@@ -158,7 +158,7 @@ inline std::string fixture_row(const std::string &n, const FixtureConfig &f) {
   p += "<label class=\"picker\" hidden>Discovered lights (or type the MAC below)<select "
        "class=\"pick\"></select></label>";
   p += input("Bluetooth MAC", "mac" + n, f.used ? text::format_mac(f.addr) : "", "text",
-             "placeholder=\"EC:C5:7F:00:00:00\" maxlength=\"17\"");
+             f.used ? "readonly" : "placeholder=\"EC:C5:7F:00:00:00\" maxlength=\"17\"");  // saved: remove and re-add
   // Not user settings: the address type follows the selected scan result and is public for a typed address.
   p += "<input type=\"hidden\" name=\"type" + n + "\" value=\"" + (f.addr_random ? "1" : "0") + "\">";
   p += "<button type=\"button\" class=\"remove\">Remove</button></fieldset>";
@@ -170,6 +170,7 @@ static const char *const STYLE =
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
     "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
+    "input[readonly]{background:#eee;color:#555}"
     ".secret{display:flex;gap:.5rem;margin-bottom:.5rem}.secret input{flex:1;min-width:0}"
     ".secret button{width:3rem;flex:none;margin:0;display:flex;align-items:center;justify-content:center}"
     "svg.eye{width:1.4rem;height:1.4rem;margin:0;fill:none;stroke:currentColor;stroke-width:2}"
@@ -198,7 +199,7 @@ const usedBy = (mac, row) => [...list.querySelectorAll('fieldset')]
 function refreshPickers() {
   for (const row of list.querySelectorAll('fieldset')) {
     const pick = row.querySelector('.pick'), current = macOf(row).value.trim().toUpperCase();
-    row.querySelector('.picker').hidden = !scanned;
+    row.querySelector('.picker').hidden = !scanned || macOf(row).readOnly;
     const options = devices.map(d => {
       const taken = usedBy(d.mac, row);
       const o = new Option(d.mac + ' ' + d.name + ' (' + d.rssi + ' dBm)' + (taken ? ' - already added' : ''), d.mac);
@@ -260,7 +261,8 @@ if (scan) scan.onclick = async () => {
     // Update the dropdowns once, so an open one does not change under the finger.
     devices = data.devices;
     scanned = true;
-    if (!list.querySelector('fieldset')) addRow();
+    // Saved fixtures cannot take another address, so make sure there is a row to pick into.
+    if (list.querySelectorAll('fieldset').length < max && !list.querySelector('input[name^=mac]:not([readonly])')) addRow();
     refreshPickers();
   } catch (e) { status.textContent = 'Scan failed: ' + e.message; }
   scan.disabled = false;

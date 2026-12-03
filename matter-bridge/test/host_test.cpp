@@ -92,5 +92,7 @@ int main() {
   const std::string shown = form::page(saved, {true, false, "", ""});
   assert(shown.find("id=\"pass\" name=\"pass\" value=\"password1\"") != std::string::npos);
   assert(shown.find("id=\"lighting_id\" name=\"lighting_id\" value=\"00010007\"") != std::string::npos);
+  assert(form::fixture_row("0", saved.fixtures[0]).find("readonly") != std::string::npos);
+  assert(form::fixture_row("0", FixtureConfig{}).find("readonly") == std::string::npos);
   puts("all host tests passed");
 }

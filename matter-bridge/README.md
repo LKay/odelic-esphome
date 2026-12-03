@@ -50,6 +50,7 @@ Saving always restarts the device. Leaving Wi-Fi blank disables the web page in 
 - **Odelic lights**: lighting ID, one colour temperature range for all fixtures, and up to 10 fixtures (name and
   MAC).
 - **Add or remove fixtures** in either mode, then save; the device restarts and updates the Matter endpoints.
+  A saved MAC address is read-only: remove the fixture and add it again to change it.
 - **Scan** (runs in setup mode; the button in normal mode restarts into it first): fills a dropdown on each fixture with devices whose address starts with `EC:C5:7F`.
   A MAC can always be typed by hand. A light that is connected to
   something else (this bridge, ESPHome, the phone app) may not advertise.
